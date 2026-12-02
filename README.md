@@ -1,0 +1,61 @@
+# Oxford Flood Risk
+
+An interactive map of flood risk in Oxford. Pick any spot and see how often it is expected to flood, when it has flooded before, and photos of those floods.
+
+**Live site: https://rw588.github.io/oxford-flood-map/**
+
+## What it shows
+
+- **Flood risk as "once every *x* years".** The Environment Agency's national flood risk bands, drawn on a colour scale from *more often than 1 in 30 years* to *rarer than 1 in 1000 years*. You can switch between flooding from rivers and flooding from heavy rain (surface water). You can also hide the lower-risk bands.
+- **Recorded floods.** Places that have actually flooded, filtered by year, with records going back to 1947.
+- **Flood history for any location.** Click the map, or search for an address or postcode, to get:
+  - the risk band for each flood source, with the yearly chance of flooding and the chance over a 25-year mortgage
+  - a timeline of past floods, with dates, cause and how each was recorded
+  - photos of each flood: Environment Agency aerial photos, ground photos from [Geograph](https://www.geograph.org.uk/), and a link to search the web for more
+- **Aerial flood photos on the map.** 250 photos from the Environment Agency's flood flights over Oxford in November 2012 and January–February 2014. Each marker's arrow shows which way the camera faced.
+
+This is an indicative national model, not an assessment of individual properties. For an official check, use GOV.UK's [Check your long term flood risk](https://check-long-term-flood-risk.service.gov.uk/) service, and see [live flood warnings](https://check-for-flooding.service.gov.uk/).
+
+## Data sources
+
+| Data | Source | Licence |
+| --- | --- | --- |
+| Risk of flooding from rivers and sea | [Environment Agency, NaFRA2](https://environment.data.gov.uk/dataset/96ab4342-82c1-4095-87f1-0082e8d84ef1) | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
+| Risk of flooding from surface water | [Environment Agency, NaFRA2](https://environment.data.gov.uk/dataset/b5aaa28d-6eb9-460e-8d6f-43caa71fbe0e) | OGL v3.0 |
+| Recorded flood outlines | [Environment Agency](https://environment.data.gov.uk/dataset/8c75e700-d465-11e4-8b5b-f0def148f590) | OGL v3.0 |
+| Aerial flood photos (in `photos/`) | [Environment Agency oblique aerial photography](https://www.data.gov.uk/dataset/oblique-aerial-photography) | OGL v3.0 |
+| Ground photos | [Geograph Britain and Ireland](https://www.geograph.org.uk/), loaded live | CC BY-SA 2.0, credited per photo |
+| Map | [OpenStreetMap](https://www.openstreetmap.org/copyright) data. Tiles by [OpenStreetMap Deutschland](https://openstreetmap.de) and [OpenStreetMap France](https://openstreetmap.fr/) | ODbL |
+| Search | [postcodes.io](https://postcodes.io/) for postcodes, [Photon](https://photon.komoot.io/) for addresses | |
+
+The method behind the risk bands is described in the [National assessment of flood and coastal erosion risk in England 2024](https://www.gov.uk/government/publications/national-assessment-of-flood-and-coastal-erosion-risk-in-england-2024).
+
+## How it works
+
+Everything is in one static page, [`index.html`](index.html), using [Leaflet](https://leafletjs.com/). There is no build step and no backend.
+
+- Flood layers are WMS tiles from the Environment Agency, restyled in the browser with an SLD so they use this site's colour scale.
+  - The EA server only draws features at scales larger than about 1:50,000, so zoomed-out tiles are requested at a higher resolution.
+  - Tiles are never requested at exactly 256 px, because the server's tile cache would ignore the custom style.
+- Clicking the map queries the EA layers at that point (WMS GetFeatureInfo). It then searches Geograph for nearby flood photos and matches photos to recorded floods by date.
+- The EA aerial photos are published as one zip of about 250 MB per 5 km grid square, so the browser can't load them directly. [`fetch_flood_photos.py`](fetch_flood_photos.py) downloads them once, keeps the photos inside a bounding box, shrinks them, and writes `photos/photos.json`.
+
+## Running locally
+
+The page has to be served over http(s), because browsers block `fetch()` from `file://` pages. Any static file server will do:
+
+```sh
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+To refresh the aerial photos, or to cover a different area (this needs Pillow, and downloads several GB):
+
+```sh
+pip install pillow
+python3 fetch_flood_photos.py --bbox 51.70,-1.36,51.80,-1.15   # min_lat,min_lon,max_lat,max_lon
+```
+
+## Licence
+
+The code is released under the [MIT licence](LICENSE). Data and photos remain under their own licences, listed above.

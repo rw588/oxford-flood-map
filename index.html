@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oxford Flood Risk</title>
+<meta name="description" content="Interactive map of flood risk in Oxford: Environment Agency flood risk bands (1 in x years), recorded floods back to 1947, and aerial and ground photos of past floods.">
+<meta property="og:title" content="Oxford Flood Risk">
+<meta property="og:description" content="How often does it flood here? Environment Agency flood risk, flood history and photos of past floods for any spot in Oxford.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3C11 11 7 16 7 20.5a9 9 0 0 0 18 0C25 16 21 11 16 3z' fill='%230d0887'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --panel-bg: rgba(255, 255, 255, 0.96);
+    --text: #1d1d1f;
+    --muted: #5f6368;
+    --border: #d9d9de;
+    --accent: #0d0887;
+    --recorded: #00b8bd;
+    --recorded-edge: #00777b;
+    --photo: #e4572e;
+  }
+  html, body { height: 100%; margin: 0; background: #f2f2f2; }
+  body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); }
+  #map { position: absolute; inset: 0; }
+
+  .panel {
+    position: absolute; top: 12px; left: 12px; z-index: 1000;
+    width: 320px; max-width: calc(100vw - 32px);
+    background: var(--panel-bg); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.15); padding: 14px 16px;
+    max-height: calc(100vh - 48px); overflow-y: auto; box-sizing: border-box;
+  }
+  .panel h1 { font-size: 17px; margin: 0 0 2px; }
+  .panel .sub { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 14px 0 6px; }
+  .panel label { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 0; }
+  .panel input[type=range] { width: 100%; }
+  .collapse-btn { display: none; }
+
+  #search { display: flex; gap: 6px; }
+  #search input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+  #search button { padding: 6px 10px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+  #search-msg { color: var(--muted); font-size: 12px; min-height: 1em; margin-top: 4px; }
+
+  /* Colour bar: segment widths are proportional to log10(return period) */
+  .cbar { display: flex; height: 16px; border-radius: 3px; overflow: hidden; border: 1px solid rgba(0,0,0,.2); }
+  .cbar div { height: 100%; }
+  .cbar-axis { position: relative; height: 30px; font-size: 11px; color: var(--muted); }
+  .cbar-axis span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+  .cbar-axis span::before { content: ""; position: absolute; left: 50%; top: -4px; height: 4px; border-left: 1px solid var(--muted); }
+  .cbar-caption { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: -10px; }
+  .band-list { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; }
+  .band-list label { display: grid; grid-template-columns: 14px 14px 58px 1fr; gap: 6px; align-items: center; padding: 1px 0; }
+  .band-list input { margin: 0; }
+  .band-list label.off { opacity: .45; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); box-sizing: border-box; }
+  .recorded-swatch {
+    display: inline-block; width: 14px; height: 14px; border-radius: 3px; box-sizing: border-box; flex: none;
+    border: 1.5px solid var(--recorded-edge);
+    background: var(--recorded);
+  }
+  .indent { padding-left: 22px !important; color: var(--muted); }
+  .indent select { font: inherit; padding: 1px 4px; }
+  .link-btn { border: 0; background: none; padding: 4px 0 0; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+
+  .sources { margin: 0; padding-left: 16px; font-size: 12px; }
+  .sources li { margin: 3px 0; }
+  .sources a { color: var(--accent); }
+  .note { font-size: 11px; color: var(--muted); margin-top: 12px; }
+  .note a { color: inherit; }
+
+  #status {
+    position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    background: rgba(29,29,31,.85); color: #fff; padding: 6px 12px; border-radius: 16px; font-size: 13px;
+    pointer-events: none; display: none;
+  }
+
+  .popup h3 { margin: 0 0 6px; font-size: 14px; }
+  .popup .row { display: grid; grid-template-columns: 14px 1fr; gap: 8px; margin: 6px 0; }
+  .popup .row .swatch { margin-top: 3px; }
+  .popup .k { font-weight: 600; }
+  .popup .v { color: var(--muted); font-size: 12px; }
+  .popup .events { margin: 4px 0 0; padding-left: 14px; }
+  .popup .events li { margin: 2px 0; }
+  .popup .events b { color: var(--text); font-weight: 600; }
+  .popup .photo-thumb img { display: block; width: 100%; border-radius: 4px; margin-bottom: 6px; }
+
+  .photo-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--photo); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--photo); flex: none; margin: 2px 1px; }
+  .photo-marker span {
+    position: absolute; inset: 0; border-radius: 50%; background: var(--photo); border: 2px solid #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.4); box-sizing: border-box;
+  }
+  /* Arrow pointing the way the camera faced (rotated by the photo heading). */
+  .photo-marker span::after {
+    content: ""; position: absolute; left: 50%; top: -15px; transform: translateX(-50%);
+    border: 5px solid transparent; border-bottom: 8px solid var(--photo);
+  }
+  .photo-strip { display: flex; gap: 4px; overflow-x: auto; padding: 4px 0 2px; max-width: 250px; }
+  .photo-strip a { flex: none; text-align: center; font-size: 10px; color: var(--muted); text-decoration: none; }
+  .photo-strip img { display: block; width: 80px; height: 54px; object-fit: cover; border-radius: 3px; }
+  .count, .hint { color: var(--muted); font-size: 12px; }
+  .hint { margin-top: 2px; }
+
+  #history {
+    position: absolute; top: 12px; right: 12px; z-index: 1000;
+    width: 380px; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px); overflow-y: auto; box-sizing: border-box;
+    background: var(--panel-bg); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.15); padding: 14px 16px;
+  }
+  #history[hidden] { display: none; }
+  #history h3 { font-size: 16px; margin: 0 24px 0 0; }
+  #history .coords { color: var(--muted); font-size: 11px; margin-bottom: 6px; }
+  #history .timeline-title { margin: 14px 0 4px; padding-top: 10px; border-top: 1px solid var(--border); }
+  #history-close { position: absolute; top: 8px; right: 10px; border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted); }
+  .event { padding: 8px 0 10px; border-bottom: 1px solid var(--border); }
+  .event h4 { margin: 0 0 2px; font-size: 14px; }
+  .event .v { color: var(--muted); font-size: 12px; }
+  .tag { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 8px; vertical-align: 1px; white-space: nowrap; }
+  .tag-record { background: var(--recorded); color: #fff; }
+  .tag-photo { background: var(--photo); color: #fff; }
+  .strip-title { font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .event .photo-strip { max-width: none; }
+  .web-search { display: inline-block; font-size: 12px; color: var(--accent); margin-top: 6px; }
+  #history .hint a { color: inherit; }
+
+  @media (max-width: 600px) {
+    #history { top: 12px; left: 12px; right: 12px; width: auto; max-width: none; max-height: 50vh; }
+  }
+
+  #lightbox {
+    position: fixed; inset: 0; z-index: 3000; margin: 0; background: rgba(0,0,0,.88);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; cursor: zoom-out;
+  }
+  #lightbox[hidden] { display: none; }
+  #lightbox img { max-width: 100%; max-height: calc(100vh - 80px); border-radius: 4px; }
+  #lightbox figcaption { color: #eee; font-size: 13px; margin-top: 8px; text-align: center; }
+  #lightbox a { color: #9fe7ea; }
+
+  @media (max-width: 600px) {
+    .panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-width: none; max-height: 55vh; padding: 12px; }
+    .panel.collapsed .body { display: none; }
+    .collapse-btn { display: inline-block; float: right; border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--muted); }
+    #status { bottom: auto; top: 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="panel" id="panel">
+  <button class="collapse-btn" id="collapse" aria-label="Toggle panel">▾</button>
+  <h1>Oxford Flood Risk</h1>
+  <p class="sub">Environment Agency flood risk and flood history on OpenStreetMap. Click anywhere for details.</p>
+  <div class="body">
+    <form id="search">
+      <input id="q" type="search" placeholder="Search an address or postcode" autocomplete="off">
+      <button type="submit">Go</button>
+    </form>
+    <div id="search-msg"></div>
+
+    <h2>Flood source</h2>
+    <label><input type="radio" name="hazard" value="rivers" checked> Rivers &amp; sea</label>
+    <label><input type="radio" name="hazard" value="surface"> Surface water (heavy rain)</label>
+
+    <h2>Flood once every <i>x</i> years</h2>
+    <div class="cbar" id="cbar"></div>
+    <div class="cbar-axis" id="cbar-axis"></div>
+    <div class="cbar-caption"><span>◀ more frequent</span><span>larger x is safer ▶</span></div>
+    <ul class="band-list" id="bands"></ul>
+    <button type="button" class="link-btn" id="higher-only">Show only 1 in 100 years or more often</button>
+
+    <h2>Recorded floods</h2>
+    <label><input type="checkbox" id="recorded">
+      <span class="recorded-swatch"></span> Places that have actually flooded</label>
+    <label class="indent">since
+      <select id="since">
+        <option value="1800">all records</option>
+        <option value="1990">1990</option>
+        <option value="2000" selected>2000</option>
+        <option value="2007">2007</option>
+        <option value="2014">2014</option>
+        <option value="2020">2020</option>
+      </select>
+    </label>
+
+    <h2>Flood photos</h2>
+    <label><input type="checkbox" id="photos"> <span class="photo-dot"></span> EA aerial photos taken during floods</label>
+    <div id="photo-events"></div>
+    <div class="hint" id="photo-msg">Loading…</div>
+
+    <h2>Overlay opacity</h2>
+    <input id="opacity" type="range" min="0.1" max="1" step="0.05" value="0.65">
+
+    <h2>Base map</h2>
+    <label><input type="radio" name="base" value="streets" checked> Streets</label>
+    <label><input type="radio" name="base" value="muted"> Muted, so the colours stand out</label>
+
+    <h2>Data sources</h2>
+    <ul class="sources">
+      <li><a href="https://environment.data.gov.uk/dataset/96ab4342-82c1-4095-87f1-0082e8d84ef1" target="_blank" rel="noopener">Risk of Flooding from Rivers and Sea</a> (Environment Agency, NaFRA2)</li>
+      <li><a href="https://environment.data.gov.uk/dataset/b5aaa28d-6eb9-460e-8d6f-43caa71fbe0e" target="_blank" rel="noopener">Risk of Flooding from Surface Water</a> (Environment Agency, NaFRA2)</li>
+      <li><a href="https://environment.data.gov.uk/dataset/8c75e700-d465-11e4-8b5b-f0def148f590" target="_blank" rel="noopener">Recorded Flood Outlines</a> (Environment Agency)</li>
+      <li><a href="https://www.data.gov.uk/dataset/oblique-aerial-photography" target="_blank" rel="noopener">Oblique Aerial Photography</a>, incident response flights (Environment Agency)</li>
+      <li><a href="https://www.gov.uk/government/publications/national-assessment-of-flood-and-coastal-erosion-risk-in-england-2024" target="_blank" rel="noopener">How the risk bands are calculated</a> (NaFRA 2024 report)</li>
+      <li><a href="https://check-long-term-flood-risk.service.gov.uk/" target="_blank" rel="noopener">Official long-term flood risk check</a> · <a href="https://check-for-flooding.service.gov.uk/" target="_blank" rel="noopener">Live flood warnings</a> (GOV.UK)</li>
+      <li>Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> data, tiles by <a href="https://openstreetmap.de" target="_blank" rel="noopener">OSM Deutschland</a> and <a href="https://openstreetmap.fr/" target="_blank" rel="noopener">OSM France</a>. Flood data under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener">Open Government Licence v3.0</a>.</li>
+    </ul>
+
+    <p class="note">
+      Each band is the chance of flooding in any one year and takes account of flood defences. Areas left unshaded
+      are at very low risk (rarer than 1 in 1000 years). This is an indicative national model, not an assessment of
+      individual properties. Recorded flood outlines are incomplete: no outline doesn't mean a place has never flooded.
+    </p>
+    <p class="note"><a href="https://github.com/rw588/oxford-flood-map" target="_blank" rel="noopener">Source code on GitHub</a></p>
+  </div>
+</div>
+
+<div id="status"></div>
+<aside id="history" hidden>
+  <button id="history-close" aria-label="Close">×</button>
+  <div id="history-body"></div>
+</aside>
+<figure id="lightbox" hidden><img alt="Aerial flood photo"><figcaption></figcaption></figure>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ---------------------------------------------------------------------------
+// Risk bands. Return period x = 1 / annual probability.
+// ---------------------------------------------------------------------------
+const BANDS = [
+  { key: 'High',     color: '#0d0887', label: 'High',     years: '≤ 30',         pmin: 1 / 30,   pmax: null,     text: '1 in 30 years or more often' },
+  { key: 'Medium',   color: '#9c179e', label: 'Medium',   years: '30–100',     pmin: 1 / 100,  pmax: 1 / 30,   text: 'Between 1 in 30 and 1 in 100 years' },
+  { key: 'Low',      color: '#ed7953', label: 'Low',      years: '100–1000',   pmin: 1 / 1000, pmax: 1 / 100,  text: 'Between 1 in 100 and 1 in 1000 years' },
+  { key: 'Very low', color: '#fdca26', label: 'Very low', years: '> 1000',       pmin: null,     pmax: 1 / 1000, text: 'Rarer than 1 in 1000 years' },
+];
+const bandFor = name => BANDS.find(b => b.key.toLowerCase() === String(name).toLowerCase());
+
+const HAZARDS = {
+  rivers:  { title: 'Rivers & sea',  layer: 'rofrs_4band', url: 'https://environment.data.gov.uk/geoservices/datasets/96ab4342-82c1-4095-87f1-0082e8d84ef1/wms' },
+  surface: { title: 'Surface water', layer: 'rofsw',       url: 'https://environment.data.gov.uk/geoservices/datasets/b5aaa28d-6eb9-460e-8d6f-43caa71fbe0e/wms' },
+};
+
+const MORTGAGE_YEARS = 25;
+const pct = p => +(p * 100).toPrecision(2) + '%';
+const chanceOver = (p, n) => 1 - Math.pow(1 - p, n);
+
+// ---------------------------------------------------------------------------
+// Legend: colour bar on a log10 return-period axis (1 .. 30 .. 100 .. 1000 .. ∞)
+// ---------------------------------------------------------------------------
+(function buildLegend() {
+  const ticks = [1, 30, 100, 1000];
+  const tailWidth = 0.6; // width (in decades) given to the open-ended "> 1000" segment
+  const total = Math.log10(1000) + tailWidth;
+  const widths = [Math.log10(30), Math.log10(100 / 30), 1, tailWidth];
+  document.getElementById('cbar').innerHTML = BANDS
+    .map((b, i) => `<div style="background:${b.color};width:${(widths[i] / total) * 100}%" title="${b.text}"></div>`)
+    .join('');
+  document.getElementById('cbar-axis').innerHTML = ticks
+    .map(t => `<span style="left:${(Math.log10(t) / total) * 100}%">${t}</span>`)
+    .join('');
+  document.getElementById('bands').innerHTML = BANDS.map((b, i) => {
+    const p = b.pmin != null && b.pmax != null ? `${pct(b.pmin)}–${pct(b.pmax)}`
+            : b.pmin != null ? `≥ ${pct(b.pmin)}` : `< ${pct(b.pmax)}`;
+    return `<li><label><input type="checkbox" data-band="${i}" checked><span class="swatch" style="background:${b.color}"></span><b>${b.label}</b><span>1 in ${b.years} yrs · ${p}/yr</span></label></li>`;
+  }).join('');
+})();
+
+// ---------------------------------------------------------------------------
+// Map
+// ---------------------------------------------------------------------------
+const map = L.map('map', { minZoom: 9, maxZoom: 19 }).setView([51.752, -1.2577], 14);
+
+// OpenStreetMap data from community tile servers other than openstreetmap.org,
+// whose tile usage policy blocks apps like this one (CARTO now needs an API key).
+const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const baseLayers = {
+  streets: L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: `${OSM_ATTRIBUTION}, tiles by <a href="https://openstreetmap.de">OpenStreetMap Deutschland</a>`,
+  }),
+  muted: L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
+    maxZoom: 19, subdomains: 'abc',
+    attribution: `${OSM_ATTRIBUTION}, tiles by <a href="https://www.hotosm.org/">Humanitarian OSM Team</a> hosted by <a href="https://openstreetmap.fr/">OpenStreetMap France</a>`,
+  }),
+};
+let base = baseLayers.streets.addTo(map);
+
+const sldDoc = (layerName, rules) => `<StyledLayerDescriptor version="1.0.0" xmlns="http://www.opengis.net/sld" xmlns:ogc="http://www.opengis.net/ogc">
+    <NamedLayer><Name>${layerName}</Name><UserStyle><FeatureTypeStyle>${rules}</FeatureTypeStyle></UserStyle></NamedLayer>
+  </StyledLayerDescriptor>`.replace(/\s*\n\s*/g, '');
+
+// SLD that re-colours the EA polygons with our colour map. A thin stroke in the
+// same colour hides hairline seams between the EA's source tiles. Bands that are
+// switched off in the legend get no rule, so they aren't drawn.
+const visibleBands = new Set(BANDS.map((b, i) => i));
+function sldFor(layerName) {
+  const eq = v => `<ogc:PropertyIsEqualTo><ogc:PropertyName>risk_band</ogc:PropertyName><ogc:Literal>${v}</ogc:Literal></ogc:PropertyIsEqualTo>`;
+  const rules = BANDS.filter((b, i) => visibleBands.has(i)).map(b => {
+    // The EA data spells the lowest band both "Very low" and "Very Low".
+    const values = [...new Set([b.key, b.key.replace(/\b\w/g, c => c.toUpperCase())])];
+    const filter = values.length > 1 ? `<ogc:Or>${values.map(eq).join('')}</ogc:Or>` : eq(values[0]);
+    return `
+    <Rule>
+      <ogc:Filter>${filter}</ogc:Filter>
+      <PolygonSymbolizer>
+        <Fill><CssParameter name="fill">${b.color}</CssParameter></Fill>
+        <Stroke><CssParameter name="stroke">${b.color}</CssParameter><CssParameter name="stroke-width">0.6</CssParameter></Stroke>
+      </PolygonSymbolizer>
+    </Rule>`;
+  }).join('');
+  // An SLD needs at least one rule; this one matches nothing.
+  return sldDoc(layerName, rules || `<Rule><ogc:Filter>${eq('__none__')}</ogc:Filter><PolygonSymbolizer/></Rule>`);
+}
+
+// Recorded floods: solid teal, distinct from the risk colour map.
+const RECORDED = {
+  layer: 'Recorded_Flood_Outlines',
+  url: 'https://environment.data.gov.uk/geoservices/datasets/8c75e700-d465-11e4-8b5b-f0def148f590/wms',
+};
+function recordedSld(sinceYear) {
+  return sldDoc(RECORDED.layer, `
+    <Rule>
+      <ogc:Filter><ogc:PropertyIsGreaterThanOrEqualTo>
+        <ogc:PropertyName>end_date</ogc:PropertyName><ogc:Literal>${sinceYear}-01-01T00:00:00Z</ogc:Literal>
+      </ogc:PropertyIsGreaterThanOrEqualTo></ogc:Filter>
+      <PolygonSymbolizer>
+        <Fill><CssParameter name="fill">#00b8bd</CssParameter></Fill>
+        <Stroke><CssParameter name="stroke">#00777b</CssParameter><CssParameter name="stroke-width">1</CssParameter></Stroke>
+      </PolygonSymbolizer>
+    </Rule>`);
+}
+
+// The EA server only draws features at scales larger than ~1:50,000, and it
+// derives the scale from the requested pixel size. Below zoom 14 we therefore
+// ask for a bigger image than the 256px tile and let the browser downsample it.
+// We never ask for exactly 256px: grid-aligned 256px requests are answered from
+// the EA's GeoWebCache, which ignores our SLD and returns the default colours.
+const FULL_DETAIL_ZOOM = 14;
+const MIN_FLOOD_ZOOM = 11;
+// The EA gateway rate-limits bursts of requests, so only fetch tiles once the
+// map has stopped moving.
+const FloodLayer = L.TileLayer.WMS.extend({
+  options: { updateWhenZooming: false, updateWhenIdle: true },
+  getTileUrl(coords) {
+    const size = 512 * Math.pow(2, Math.max(0, FULL_DETAIL_ZOOM - coords.z));
+    this.wmsParams.width = this.wmsParams.height = Math.min(size, 2048);
+    return L.TileLayer.WMS.prototype.getTileUrl.call(this, coords);
+  },
+});
+
+const opacityInput = document.getElementById('opacity');
+const floodLayers = {};
+for (const [key, h] of Object.entries(HAZARDS)) {
+  floodLayers[key] = new FloodLayer(h.url, {
+    layers: h.layer,
+    styles: '',
+    format: 'image/png',
+    transparent: true,
+    version: '1.3.0',
+    sld_body: sldFor(h.layer),
+    minZoom: MIN_FLOOD_ZOOM,
+    maxZoom: 19,
+    opacity: +opacityInput.value,
+    zIndex: 5,
+    attribution: 'Flood data &copy; Environment Agency (OGL v3.0)',
+  });
+}
+
+let activeHazard = 'rivers';
+floodLayers[activeHazard].addTo(map);
+
+const sinceSelect = document.getElementById('since');
+const recordedLayer = new FloodLayer(RECORDED.url, {
+  layers: RECORDED.layer,
+  styles: '',
+  format: 'image/png',
+  transparent: true,
+  version: '1.3.0',
+  sld_body: recordedSld(sinceSelect.value),
+  minZoom: MIN_FLOOD_ZOOM,
+  maxZoom: 19,
+  zIndex: 6,
+  opacity: 0.8,
+});
+
+// ---------------------------------------------------------------------------
+// Status pill (loading / zoom hint)
+// ---------------------------------------------------------------------------
+const statusEl = document.getElementById('status');
+let pending = 0;
+function updateStatus() {
+  let msg = '';
+  if (map.getZoom() < MIN_FLOOD_ZOOM) msg = 'Zoom in to see flood risk';
+  else if (pending > 0) msg = 'Loading flood data…';
+  statusEl.textContent = msg;
+  statusEl.style.display = msg ? 'block' : 'none';
+}
+for (const layer of [...Object.values(floodLayers), recordedLayer]) {
+  layer.on('tileloadstart', () => { pending++; updateStatus(); });
+  layer.on('tileload tileerror', () => { pending = Math.max(0, pending - 1); updateStatus(); });
+  layer.on('remove', () => { pending = 0; updateStatus(); });
+}
+map.on('zoomend', updateStatus);
+
+// ---------------------------------------------------------------------------
+// Controls
+// ---------------------------------------------------------------------------
+document.querySelectorAll('input[name=hazard]').forEach(el => el.addEventListener('change', e => {
+  map.removeLayer(floodLayers[activeHazard]);
+  activeHazard = e.target.value;
+  floodLayers[activeHazard].addTo(map);
+}));
+
+const bandBoxes = [...document.querySelectorAll('#bands input[data-band]')];
+function applyBandFilter() {
+  visibleBands.clear();
+  for (const box of bandBoxes) {
+    if (box.checked) visibleBands.add(+box.dataset.band);
+    box.closest('label').classList.toggle('off', !box.checked);
+  }
+  for (const [key, h] of Object.entries(HAZARDS)) floodLayers[key].setParams({ sld_body: sldFor(h.layer) });
+}
+bandBoxes.forEach(box => box.addEventListener('change', applyBandFilter));
+document.getElementById('higher-only').addEventListener('click', () => {
+  // High and Medium: flooding at least once every 100 years.
+  bandBoxes.forEach(box => { box.checked = BANDS[+box.dataset.band].pmin >= 1 / 100; });
+  applyBandFilter();
+});
+
+document.getElementById('recorded').addEventListener('change', e => {
+  if (e.target.checked) recordedLayer.addTo(map);
+  else map.removeLayer(recordedLayer);
+});
+sinceSelect.addEventListener('change', () => recordedLayer.setParams({ sld_body: recordedSld(sinceSelect.value) }));
+
+opacityInput.addEventListener('input', () => {
+  for (const layer of Object.values(floodLayers)) layer.setOpacity(+opacityInput.value);
+});
+
+document.querySelectorAll('input[name=base]').forEach(el => el.addEventListener('change', e => {
+  map.removeLayer(base);
+  base = baseLayers[e.target.value].addTo(map);
+  base.bringToBack();
+}));
+
+const panel = document.getElementById('panel');
+document.getElementById('collapse').addEventListener('click', () => {
+  panel.classList.toggle('collapsed');
+  document.getElementById('collapse').textContent = panel.classList.contains('collapsed') ? '▴' : '▾';
+});
+
+// ---------------------------------------------------------------------------
+// Click: query both datasets at the point and explain the result
+// ---------------------------------------------------------------------------
+async function featuresAt(source, latlng, count) {
+  const d = 0.0005;
+  // WMS 1.3.0 with EPSG:4326 uses lat,lon axis order.
+  const params = new URLSearchParams({
+    service: 'WMS', version: '1.3.0', request: 'GetFeatureInfo',
+    layers: source.layer, query_layers: source.layer, styles: '',
+    crs: 'EPSG:4326', bbox: [latlng.lat - d, latlng.lng - d, latlng.lat + d, latlng.lng + d].join(','),
+    width: 101, height: 101, i: 50, j: 50,
+    info_format: 'application/json', feature_count: count,
+  });
+  // A rate-limited request comes back without CORS headers, so it surfaces as a
+  // network error rather than an HTTP status. Retry once after a short pause.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(`${source.url}?${params}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()).features.map(f => f.properties);
+    } catch (err) {
+      if (attempt >= 1) throw new Error('the Environment Agency server is busy, click again in a moment');
+      await new Promise(r => setTimeout(r, 1500));
+    }
+  }
+}
+
+async function queryBand(hazard, latlng) {
+  // If polygons overlap, report the most frequent (highest-risk) band.
+  const found = (await featuresAt(hazard, latlng, 5)).map(p => bandFor(p.risk_band)).filter(Boolean);
+  return found.sort((a, b) => BANDS.indexOf(a) - BANDS.indexOf(b))[0] || null;
+}
+
+// Older records only carry a year, stored as 1 Jan – 12 Dec placeholder dates.
+function floodDate(p) {
+  if (p.start_date.slice(5, 10) === '01-01' && p.end_date.slice(5, 10) === '12-12') return p.start_date.slice(0, 4);
+  return new Date(p.start_date).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+// Exact dates where the record has them, e.g. "19–29 Jul 2007".
+function floodRange(p) {
+  const year = floodDate(p);
+  if (/^\d{4}$/.test(year)) return year;
+  const fmt = (d, opts) => new Date(d).toLocaleDateString('en-GB', { ...opts, timeZone: 'UTC' });
+  const s = fmt(p.start_date, { day: 'numeric', month: 'short', year: 'numeric' });
+  const e = fmt(p.end_date, { day: 'numeric', month: 'short', year: 'numeric' });
+  if (s === e) return s;
+  if (p.start_date.slice(0, 7) === p.end_date.slice(0, 7)) return `${fmt(p.start_date, { day: 'numeric' })}–${e}`;
+  return `${s} – ${e}`;
+}
+
+const FLOOD_CAUSE = {
+  'channel capacity exceeded (no raised defences)': 'river burst its banks',
+};
+
+const DATA_SOURCE = {
+  'Aerial Photography': 'mapped from aerial photos', 'LIDAR': 'mapped from LIDAR survey',
+  'Survey': 'mapped by ground survey', 'Anecdotal': 'from eyewitness reports',
+};
+
+async function queryRecorded(latlng) {
+  const props = await featuresAt(RECORDED, latlng, 100);
+  const events = new Map();
+  for (const p of props.sort((a, b) => b.start_date.localeCompare(a.start_date))) {
+    const key = floodDate(p);
+    // Several outlines can describe one event; prefer the one with a known cause.
+    if (!events.has(key) || events.get(key).flood_src === 'other') events.set(key, p);
+  }
+  return [...events.values()];
+}
+
+function recordDetail(p) {
+  return [
+    p.flood_src !== 'other' && p.flood_src,
+    p.flood_caus && !['other', 'unknown'].includes(p.flood_caus) && (FLOOD_CAUSE[p.flood_caus] || p.flood_caus),
+    DATA_SOURCE[p.data_src] || (p.data_src && `source: ${p.data_src.toLowerCase()}`),
+  ].filter(Boolean).join(' · ');
+}
+
+// ---------------------------------------------------------------------------
+// EA aerial photos taken during floods (downloaded by fetch_flood_photos.py)
+// ---------------------------------------------------------------------------
+// Photos are taken obliquely from an aircraft, so the scene is some way ahead of
+// the aircraft along the camera heading. This is a rough estimate of that point.
+const VIEW_DISTANCE_M = 800;
+function viewPoint(photo) {
+  const rad = photo.heading * Math.PI / 180;
+  const dLat = (VIEW_DISTANCE_M * Math.cos(rad)) / 111320;
+  const dLon = (VIEW_DISTANCE_M * Math.sin(rad)) / (111320 * Math.cos(photo.lat * Math.PI / 180));
+  return L.latLng(photo.lat + dLat, photo.lon + dLon);
+}
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const compass = deg => COMPASS[Math.round(deg / 45) % 8];
+const photoEvent = p => new Date(p.date).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const photoCaption = p => `${new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}, ${p.time} · looking ${compass(p.heading)}`;
+const thumbUrl = p => `photos/${p.file.replace(/\/([^/]+)$/, '/thumbs/$1')}`;
+
+let photos = [];
+const photoLayer = L.layerGroup();
+const shownEvents = new Set();
+
+function photoIcon(p) {
+  return L.divIcon({
+    className: 'photo-marker',
+    html: `<span style="transform: rotate(${p.heading}deg)"></span>`,
+    iconSize: [22, 22], iconAnchor: [11, 11],
+  });
+}
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// A thumbnail that opens `full` in the lightbox. `caption` is trusted HTML.
+function photoLink(thumb, full, caption, label = '', cls = '') {
+  return `<a href="${esc(full)}" class="${cls}" data-full="${esc(full)}" data-caption="${esc(caption)}">`
+    + `<img src="${esc(thumb)}" alt="" loading="lazy">${label ? `<span>${esc(label)}</span>` : ''}</a>`;
+}
+const aerialCaption = p => `${photoCaption(p)} · Environment Agency flood flight ${p.flight} · <a href="photos/${p.file}" target="_blank" rel="noopener">open full size</a> · © Environment Agency, OGL v3.0`;
+const aerialLink = (p, label, cls) => photoLink(thumbUrl(p), `photos/${p.file}`, aerialCaption(p), label, cls);
+
+function photoPopup(p) {
+  return `<div class="popup">${aerialLink(p, '', 'photo-thumb')}
+    <div class="k">${photoCaption(p)}</div>
+    <div class="v">Environment Agency flood flight ${p.flight}. The arrow shows the camera direction; the scene is roughly ${VIEW_DISTANCE_M / 1000} km ahead.</div></div>`;
+}
+
+function renderPhotos() {
+  photoLayer.clearLayers();
+  for (const p of photos) {
+    if (!shownEvents.has(photoEvent(p))) continue;
+    L.marker([p.lat, p.lon], { icon: photoIcon(p), title: photoCaption(p) })
+      .bindPopup(photoPopup(p), { maxWidth: 340, minWidth: 320 })
+      .addTo(photoLayer);
+  }
+}
+
+async function loadPhotos() {
+  const msg = document.getElementById('photo-msg');
+  try {
+    const res = await fetch('photos/photos.json');
+    if (!res.ok) throw new Error();
+    photos = await res.json();
+  } catch {
+    msg.textContent = 'No photos found. Run fetch_flood_photos.py, and serve the app over http(s) rather than opening the file directly.';
+    document.getElementById('photos').disabled = true;
+    return;
+  }
+  const events = [...new Set(photos.map(photoEvent))];
+  events.forEach(ev => shownEvents.add(ev));
+  document.getElementById('photo-events').innerHTML = events.map(ev => {
+    const n = photos.filter(p => photoEvent(p) === ev).length;
+    return `<label class="indent"><input type="checkbox" data-event="${ev}" checked> ${ev} <span class="count">(${n})</span></label>`;
+  }).join('');
+  document.querySelectorAll('#photo-events input').forEach(box => box.addEventListener('change', () => {
+    box.checked ? shownEvents.add(box.dataset.event) : shownEvents.delete(box.dataset.event);
+    renderPhotos();
+  }));
+  msg.textContent = `${photos.length} photos. Each arrow is where the aircraft was, pointing the way the camera faced.`;
+  renderPhotos();
+}
+
+const AERIAL_RADIUS_M = 1000;
+const nearbyAerial = latlng => photos.filter(p => latlng.distanceTo(viewPoint(p)) < AERIAL_RADIUS_M);
+
+// ---------------------------------------------------------------------------
+// Ground photos from Geograph Britain and Ireland (CC BY-SA, dated, geotagged)
+// ---------------------------------------------------------------------------
+const GEOGRAPH_RADIUS_M = 1500;
+// "flood" but not floodlights, floodlit pitches etc.
+const FLOOD_WORD = /flood(?!light|lit)/i;
+const geographCache = new Map();
+
+async function geographFloodPhotos(latlng) {
+  const key = `${latlng.lat.toFixed(3)},${latlng.lng.toFixed(3)}`;
+  if (geographCache.has(key)) return geographCache.get(key);
+  const items = [];
+  // Results come nearest first, so stop paging once they're out of range.
+  for (let page = 1; page <= 3; page++) {
+    const params = new URLSearchParams({ format: 'JSON', q: 'flood', location: `${latlng.lat},${latlng.lng}`, perpage: 100, page });
+    const res = await fetch(`https://www.geograph.org.uk/syndicator.php?${params}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const batch = (await res.json()).items || [];
+    items.push(...batch);
+    if (batch.length < 100 || latlng.distanceTo([batch.at(-1).lat, batch.at(-1).long]) > GEOGRAPH_RADIUS_M) break;
+  }
+  const found = items
+    .filter(i => i.imageTaken && /^\d{4}-\d{2}-\d{2}$/.test(i.imageTaken) && !i.imageTaken.endsWith('-00'))
+    .filter(i => FLOOD_WORD.test(`${i.title} ${i.tags || ''}`))
+    .filter(i => latlng.distanceTo([i.lat, i.long]) <= GEOGRAPH_RADIUS_M)
+    .map(i => ({
+      date: i.imageTaken, title: i.title.replace(/^[A-Z]{2}\d{4} : /, ''), author: i.author,
+      link: i.link, licence: i.licence, thumb: i.thumb, full: i.thumb.replace(/_\d+x\d+(\.jpg)$/, '$1'),
+    }));
+  geographCache.set(key, found);
+  return found;
+}
+
+const geographLink = g => photoLink(g.thumb, g.full,
+  `${esc(g.title)} · ${new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`
+  + ` · © ${esc(g.author)}, <a href="${esc(g.licence)}" target="_blank" rel="noopener">CC BY-SA</a> · <a href="${esc(g.link)}" target="_blank" rel="noopener">view on Geograph</a>`,
+  new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }));
+
+async function placeName(latlng) {
+  const res = await fetch(`https://photon.komoot.io/reverse?lat=${latlng.lat}&lon=${latlng.lng}&lang=en`);
+  const p = (await res.json()).features[0]?.properties || {};
+  return [p.name || p.street, p.city || p.county].filter(Boolean).join(', ');
+}
+
+// ---------------------------------------------------------------------------
+// Flood timeline: EA recorded floods at the point, plus floods photographed
+// nearby (EA aerial and Geograph), matched to each other by date.
+// ---------------------------------------------------------------------------
+const DAY = 86400000;
+const MONTH_YEAR = { month: 'long', year: 'numeric', timeZone: 'UTC' };
+
+function buildTimeline(records, aerial, ground) {
+  const events = records.map(p => {
+    const yearOnly = /^\d{4}$/.test(floodDate(p));
+    return {
+      label: floodRange(p), record: p, yearOnly, aerial: [], ground: [],
+      start: Date.parse(p.start_date), end: Date.parse(p.end_date),
+      month: yearOnly ? p.start_date.slice(0, 4) : new Date(p.start_date).toLocaleDateString('en-GB', MONTH_YEAR),
+    };
+  });
+  const photoOnly = new Map();
+  const place = (photo, kind) => {
+    const t = Date.parse(photo.date);
+    const year = photo.date.slice(0, 4);
+    // Photos taken a few days before, or up to three weeks after, a recorded flood.
+    let ev = events.find(e => !e.yearOnly && t >= e.start - 3 * DAY && t <= e.end + 21 * DAY)
+          || events.find(e => e.yearOnly && e.month === year);
+    if (!ev) {
+      const key = photo.date.slice(0, 7);
+      if (!photoOnly.has(key)) {
+        const month = new Date(photo.date).toLocaleDateString('en-GB', MONTH_YEAR);
+        photoOnly.set(key, { label: month, month, start: Date.parse(`${key}-01`), aerial: [], ground: [] });
+      }
+      ev = photoOnly.get(key);
+    }
+    ev[kind].push(photo);
+  };
+  aerial.forEach(p => place(p, 'aerial'));
+  ground.forEach(g => place(g, 'ground'));
+  // A month with a single public photo and nothing else is usually just someone
+  // photographing a flood sign or flood defence, so leave it out.
+  const extra = [...photoOnly.values()].filter(e => e.aerial.length || e.ground.length >= 2);
+  return [...events, ...extra].sort((a, b) => b.start - a.start);
+}
+
+function webSearchUrl(place, ev) {
+  const q = `${place || 'Oxford'} flood ${ev.month}`;
+  return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`;
+}
+
+function renderEvent(ev, place) {
+  const tag = ev.record
+    ? '<span class="tag tag-record">EA flood record</span>'
+    : '<span class="tag tag-photo">photographed nearby</span>';
+  const detail = ev.record ? recordDetail(ev.record)
+    : 'No EA flood outline at this exact spot, but flooding was photographed within about a kilometre.';
+  const aerial = ev.aerial.length ? `<div class="strip-title">EA aerial photos (${ev.aerial.length})</div>
+    <div class="photo-strip">${ev.aerial.map(p => aerialLink(p, new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }))).join('')}</div>` : '';
+  const ground = ev.ground.length ? `<div class="strip-title">Ground photos from Geograph (${ev.ground.length})</div>
+    <div class="photo-strip">${ev.ground.map(geographLink).join('')}</div>` : '';
+  return `<section class="event"><h4>${esc(ev.label)} ${tag}</h4>
+    ${detail ? `<div class="v">${esc(detail)}</div>` : ''}${aerial}${ground}
+    <a class="web-search" href="${webSearchUrl(place, ev)}" target="_blank" rel="noopener">Search the web for photos of this flood ↗</a></section>`;
+}
+
+// Lightbox: open a photo full-size over the map; click or Esc to close.
+const lightbox = document.getElementById('lightbox');
+document.addEventListener('click', e => {
+  const link = e.target.closest('a[data-full]');
+  if (!link) return;
+  e.preventDefault();
+  lightbox.querySelector('img').src = link.dataset.full;
+  lightbox.querySelector('figcaption').innerHTML = link.dataset.caption;
+  lightbox.hidden = false;
+});
+lightbox.addEventListener('click', e => { if (e.target.tagName !== 'A') lightbox.hidden = true; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') lightbox.hidden = true; });
+
+document.getElementById('photos').addEventListener('change', e => {
+  if (e.target.checked) photoLayer.addTo(map);
+  else map.removeLayer(photoLayer);
+});
+loadPhotos();
+
+function describe(band, hazardKey) {
+  if (!band) {
+    const b = BANDS[3];
+    return { color: 'transparent', head: hazardKey === 'rivers' ? 'Very low' : 'Very low / not modelled at risk',
+      body: `${b.text}. Under ${pct(chanceOver(b.pmax, MORTGAGE_YEARS))} chance in ${MORTGAGE_YEARS} years.` };
+  }
+  const lo = band.pmin != null ? chanceOver(band.pmin, MORTGAGE_YEARS) : null;
+  const hi = band.pmax != null ? chanceOver(band.pmax, MORTGAGE_YEARS) : null;
+  const yearly = band.pmin != null && band.pmax != null ? `${pct(band.pmin)}–${pct(band.pmax)}`
+               : band.pmin != null ? `≥ ${pct(band.pmin)}` : `< ${pct(band.pmax)}`;
+  const over = lo != null && hi != null ? `${pct(lo)}–${pct(hi)}` : lo != null ? `≥ ${pct(lo)}` : `< ${pct(hi)}`;
+  return { color: band.color, head: `${band.label}: ${band.text.toLowerCase()}`,
+    body: `${yearly} chance each year · ${over} chance of at least one flood in ${MORTGAGE_YEARS} years.` };
+}
+
+const history = document.getElementById('history');
+const historyBody = document.getElementById('history-body');
+document.getElementById('history-close').addEventListener('click', () => {
+  history.hidden = true;
+  if (selectedMarker) map.removeLayer(selectedMarker);
+});
+
+let selectedMarker = null;
+let clickSeq = 0;
+map.on('click', async e => {
+  const seq = ++clickSeq;
+  if (selectedMarker) map.removeLayer(selectedMarker);
+  selectedMarker = L.circleMarker(e.latlng, { radius: 8, color: '#fff', weight: 3, fillColor: '#e4572e', fillOpacity: 1 }).addTo(map);
+  history.hidden = false;
+  historyBody.innerHTML = '<p class="hint">Checking flood risk and history…</p>';
+
+  const [recorded, geograph, place, ...results] = await Promise.allSettled([
+    queryRecorded(e.latlng),
+    geographFloodPhotos(e.latlng),
+    placeName(e.latlng),
+    ...Object.values(HAZARDS).map(h => queryBand(h, e.latlng)),
+  ]);
+  if (seq !== clickSeq) return; // a newer click has taken over the panel
+
+  const rows = Object.keys(HAZARDS).map((key, i) => {
+    const r = results[i];
+    if (r.status === 'rejected') {
+      return `<div class="row"><span></span><div><div class="k">${HAZARDS[key].title}</div><div class="v">Couldn't load (${r.reason.message})</div></div></div>`;
+    }
+    const d = describe(r.value, key);
+    return `<div class="row"><span class="swatch" style="background:${d.color}"></span>
+      <div><div class="k">${HAZARDS[key].title}: ${d.head}</div><div class="v">${d.body}</div></div></div>`;
+  }).join('');
+  const placeLabel = place.status === 'fulfilled' ? place.value : '';
+  const records = recorded.status === 'fulfilled' ? recorded.value : [];
+  const ground = geograph.status === 'fulfilled' ? geograph.value : [];
+  const timeline = buildTimeline(records, nearbyAerial(e.latlng), ground);
+
+  const notes = [
+    recorded.status === 'rejected' && `Couldn't load EA flood records (${recorded.reason.message}).`,
+    geograph.status === 'rejected' && `Couldn't search Geograph for photos (${geograph.reason.message}).`,
+    recorded.status === 'fulfilled' && !records.length && 'No EA recorded flood outline at this spot. Records are incomplete, so this doesn\'t rule out past flooding.',
+  ].filter(Boolean).map(n => `<p class="hint">${esc(n)}</p>`).join('');
+
+  historyBody.innerHTML = `
+    <h3>${esc(placeLabel || 'Selected location')}</h3>
+    <div class="coords">${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}</div>
+    <div class="popup">${rows}</div>
+    <h3 class="timeline-title">Flood history</h3>
+    ${notes}
+    ${timeline.length ? timeline.map(ev => renderEvent(ev, placeLabel)).join('') : '<p class="hint">No floods recorded or photographed near here.</p>'}
+    <p class="hint">Ground photos are from <a href="https://www.geograph.org.uk/search.php?q=flood&amp;location=${e.latlng.lat},${e.latlng.lng}" target="_blank" rel="noopener">Geograph</a> within ${GEOGRAPH_RADIUS_M / 1000} km and mention flooding;
+      they're matched to a flood when taken from 3 days before to 3 weeks after it. Aerial photos are EA flood flights looking at roughly this area.</p>`;
+});
+
+// ---------------------------------------------------------------------------
+// Search: UK postcodes via postcodes.io, anything else via Photon (OpenStreetMap
+// data, not hosted by openstreetmap.org), biased towards Oxford.
+// ---------------------------------------------------------------------------
+const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
+async function geocode(q) {
+  if (POSTCODE.test(q)) {
+    const res = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(q)}`);
+    if (res.status === 404) return null;
+    const { result } = await res.json();
+    return { lat: result.latitude, lng: result.longitude, label: `${result.postcode}, ${result.admin_district}` };
+  }
+  const params = new URLSearchParams({ q, limit: 1, lang: 'en', lat: 51.752, lon: -1.2577 });
+  const [hit] = (await (await fetch(`https://photon.komoot.io/api/?${params}`)).json()).features;
+  if (!hit) return null;
+  const p = hit.properties;
+  const label = [p.name, [p.housenumber, p.street].filter(Boolean).join(' '), p.city, p.postcode].filter(Boolean).join(', ');
+  return { lat: hit.geometry.coordinates[1], lng: hit.geometry.coordinates[0], label };
+}
+
+let searchMarker = null;
+document.getElementById('search').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = document.getElementById('q').value.trim();
+  const msg = document.getElementById('search-msg');
+  if (!q) return;
+  msg.textContent = 'Searching…';
+  try {
+    const hit = await geocode(q);
+    if (!hit) { msg.textContent = 'No match found.'; return; }
+    const ll = L.latLng(hit.lat, hit.lng);
+    msg.textContent = hit.label;
+    if (searchMarker) map.removeLayer(searchMarker);
+    searchMarker = L.marker(ll).addTo(map);
+    map.setView(ll, 17);
+    map.fire('click', { latlng: ll });
+  } catch (err) {
+    msg.textContent = `Search failed: ${err.message}`;
+  }
+});
+
+updateStatus();
+</script>
+</body>
+</html>
