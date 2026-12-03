@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oxford Neighbourhoods</title>
+<meta name="description" content="Map of Oxford neighbourhoods: council and social housing (Census 2021), street crime, supermarkets by price point, bakeries, markets and Asian food shops.">
+<meta property="og:title" content="Oxford Neighbourhoods">
+<meta property="og:description" content="Council housing, crime, supermarkets by price, bakeries, markets and Asian shops for any spot in Oxford.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4 4 14v14h9v-8h6v8h9V14z' fill='%230d0887'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --panel-bg: rgba(255, 255, 255, 0.96);
+    --text: #1d1d1f;
+    --muted: #5f6368;
+    --border: #d9d9de;
+    --accent: #0d0887;
+  }
+  html, body { height: 100%; margin: 0; background: #f2f2f2; }
+  body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); }
+  #map { position: absolute; inset: 0; }
+
+  .panel, #report {
+    position: absolute; top: 12px; z-index: 1000; box-sizing: border-box;
+    max-height: calc(100vh - 48px); overflow-y: auto;
+    background: var(--panel-bg); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.15); padding: 14px 16px;
+  }
+  .panel { left: 12px; width: 320px; max-width: calc(100vw - 32px); }
+  .panel h1 { font-size: 17px; margin: 0 0 2px; }
+  .panel .sub { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 14px 0 6px; }
+  .panel label { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 0; }
+  .panel select { font: inherit; padding: 2px 4px; }
+  .indent { padding-left: 22px !important; }
+  .count { color: var(--muted); font-size: 12px; }
+  .collapse-btn { display: none; }
+
+  .tabs { display: flex; gap: 4px; margin: -4px 0 10px; }
+  .tabs a { flex: 1; text-align: center; padding: 5px 8px; border-radius: 6px; font-size: 13px; text-decoration: none; color: var(--accent); background: #eceaf6; }
+  .tabs a[aria-current="page"] { background: var(--accent); color: #fff; }
+
+  #search { display: flex; gap: 6px; }
+  #search input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+  #search button { padding: 6px 10px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+  #search-msg { color: var(--muted); font-size: 12px; min-height: 1em; margin-top: 4px; }
+
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.25); flex: none; }
+  .legend { margin-top: 6px; }
+  .legend .bar { display: flex; height: 14px; border-radius: 3px; overflow: hidden; border: 1px solid rgba(0,0,0,.2); }
+  .legend .bar div { flex: 1; }
+  .legend .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .legend .caption { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  .sources { margin: 0; padding-left: 16px; font-size: 12px; }
+  .sources li { margin: 3px 0; }
+  .sources a { color: var(--accent); }
+  .note { font-size: 11px; color: var(--muted); margin-top: 12px; }
+  .note a { color: inherit; }
+  .hint { color: var(--muted); font-size: 12px; }
+
+  #report { right: 12px; width: 360px; max-width: calc(100vw - 32px); }
+  #report[hidden] { display: none; }
+  #report h3 { font-size: 16px; margin: 0 24px 0 0; }
+  #report h4 { font-size: 13px; margin: 12px 0 4px; padding-top: 10px; border-top: 1px solid var(--border); }
+  #report .coords { color: var(--muted); font-size: 11px; }
+  #report-close { position: absolute; top: 8px; right: 10px; border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted); }
+  .tenure-bar { display: flex; height: 14px; border-radius: 3px; overflow: hidden; margin: 4px 0; }
+  .tenure-list, .near-list { margin: 0; padding: 0; list-style: none; font-size: 12px; }
+  .tenure-list li, .near-list li { display: grid; grid-template-columns: 14px 1fr auto; gap: 6px; align-items: center; padding: 1px 0; }
+  .near-list .d { color: var(--muted); white-space: nowrap; }
+  .tenure-list .sw { width: 12px; height: 12px; border-radius: 2px; }
+
+  .popup .k { font-weight: 600; }
+  .popup .v { color: var(--muted); font-size: 12px; }
+  .popup a { color: var(--accent); }
+
+  #status {
+    position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    background: rgba(29,29,31,.85); color: #fff; padding: 6px 12px; border-radius: 16px; font-size: 13px;
+    pointer-events: none; display: none;
+  }
+
+  @media (max-width: 600px) {
+    .panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-width: none; max-height: 55vh; padding: 12px; }
+    .panel.collapsed .body { display: none; }
+    .collapse-btn { display: inline-block; float: right; border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--muted); }
+    #report { left: 12px; right: 12px; width: auto; max-width: none; max-height: 50vh; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="panel" id="panel">
+  <nav class="tabs"><a href="./">Flood risk</a><a href="neighbourhood.html" aria-current="page">Neighbourhood</a></nav>
+  <button class="collapse-btn" id="collapse" aria-label="Toggle panel">▾</button>
+  <h1>Oxford Neighbourhoods</h1>
+  <p class="sub">Council housing, crime and food shops. Click anywhere for a report on that spot.</p>
+  <div class="body">
+    <form id="search">
+      <input id="q" type="search" placeholder="Search an address or postcode" autocomplete="off">
+      <button type="submit">Go</button>
+    </form>
+    <div id="search-msg"></div>
+
+    <h2>Shade areas by</h2>
+    <label><input type="radio" name="shade" value="none"> Nothing</label>
+    <label><input type="radio" name="shade" value="council" checked> Council housing (rented from the council)</label>
+    <label><input type="radio" name="shade" value="social"> All social housing (council + housing association)</label>
+    <label><input type="radio" name="shade" value="crime"> Crime, last 12 months</label>
+    <label class="indent" id="crime-type-row">type
+      <select id="crime-type"></select>
+    </label>
+    <div class="legend" id="legend"></div>
+
+    <h2>Places</h2>
+    <div id="place-toggles"></div>
+
+    <h2>Data sources</h2>
+    <ul class="sources">
+      <li><a href="https://www.nomisweb.co.uk/datasets/c2021ts054" target="_blank" rel="noopener">Census 2021, household tenure (TS054)</a> by output area (ONS)</li>
+      <li><a href="https://geoportal.statistics.gov.uk/" target="_blank" rel="noopener">Output area boundaries 2021</a> (ONS)</li>
+      <li><a href="https://data.police.uk/" target="_blank" rel="noopener">Street-level crime</a> (data.police.uk)</li>
+      <li>Shops and markets: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</li>
+      <li>Supermarket price tiers: approximate, in line with <a href="https://www.which.co.uk/news/article/cheapest-supermarket-of-the-month-aMtwB3k1uVSf" target="_blank" rel="noopener">Which?'s cheapest supermarket comparisons</a></li>
+      <li>Census and crime data under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener">Open Government Licence v3.0</a>; OpenStreetMap data under ODbL</li>
+    </ul>
+    <p class="note" id="data-note">
+      There is no official map of council estates. Shading shows the share of households in each Census output
+      area (about 130 households) renting from the council or a housing association. Crime locations are approximate
+      (snapped to nearby points), and busy areas like the city centre show high counts because of footfall, not
+      because more people living there are affected. Shop data comes from OpenStreetMap and may be incomplete;
+      Asian shops are found by name and tags, so some will be missing.
+    </p>
+    <p class="note"><a href="https://github.com/rw588/oxford-flood-map" target="_blank" rel="noopener">Source code on GitHub</a></p>
+  </div>
+</div>
+
+<aside id="report" hidden>
+  <button id="report-close" aria-label="Close">×</button>
+  <div id="report-body"></div>
+</aside>
+<div id="status"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const pct = x => `${Math.round(x * 100)}%`;
+const fmtMonth = ym => new Date(`${ym}-01`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+// ---------------------------------------------------------------------------
+// Map and base layers (same tile servers as the flood map)
+// ---------------------------------------------------------------------------
+const map = L.map('map', { minZoom: 10, maxZoom: 19 }).setView([51.752, -1.2577], 13);
+const canvas = L.canvas({ padding: 0.5 });
+map.createPane('shops').style.zIndex = 450;
+
+L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, tiles by <a href="https://openstreetmap.de">OpenStreetMap Deutschland</a>',
+}).addTo(map);
+
+// ---------------------------------------------------------------------------
+// Shading: housing tenure and crime
+// ---------------------------------------------------------------------------
+const HOUSING_BINS = [0.05, 0.15, 0.30, 0.50];
+const HOUSING_COLORS = ['#f0f9e8', '#bae4bc', '#7bccc4', '#43a2ca', '#0868ac'];
+const CRIME_COLORS = ['#fef0d9', '#fdcc8a', '#fc8d59', '#e34a33', '#b30000'];
+const binIndex = (v, bins) => { let i = 0; while (i < bins.length && v >= bins[i]) i++; return i; };
+
+const TENURE = [
+  { key: 'council', label: 'Rented from the council', color: '#0868ac' },
+  { key: 'housing_assoc', label: 'Housing association', color: '#43a2ca' },
+  { key: 'private_rent', label: 'Private rented', color: '#f4a261' },
+  { key: 'shared', label: 'Shared ownership', color: '#b5a3d6' },
+  { key: 'owned', label: 'Owner occupied', color: '#cfd8dc' },
+];
+const share = (p, key) => (p.households ? (p[key] || 0) / p.households : 0);
+const socialShare = p => share(p, 'council') + share(p, 'housing_assoc');
+
+const CRIME_TYPES = [
+  { key: 'all', label: 'All crime', cats: null },
+  { key: 'violence', label: 'Violence, robbery & weapons', cats: ['violent-crime', 'robbery', 'possession-of-weapons'] },
+  { key: 'burglary', label: 'Burglary', cats: ['burglary'] },
+  { key: 'vehicle', label: 'Vehicle crime', cats: ['vehicle-crime'] },
+  { key: 'bike', label: 'Bicycle theft', cats: ['bicycle-theft'] },
+  { key: 'theft', label: 'Shoplifting & other theft', cats: ['shoplifting', 'other-theft', 'theft-from-the-person'] },
+  { key: 'asb', label: 'Anti-social behaviour', cats: ['anti-social-behaviour'] },
+  { key: 'damage', label: 'Criminal damage & arson', cats: ['criminal-damage-arson'] },
+  { key: 'drugs', label: 'Drugs', cats: ['drugs'] },
+];
+const CRIME_LABEL = {
+  'violent-crime': 'Violence & sexual offences', 'anti-social-behaviour': 'Anti-social behaviour', 'shoplifting': 'Shoplifting',
+  'public-order': 'Public order', 'other-theft': 'Other theft', 'criminal-damage-arson': 'Criminal damage & arson',
+  'bicycle-theft': 'Bicycle theft', 'vehicle-crime': 'Vehicle crime', 'drugs': 'Drugs', 'burglary': 'Burglary',
+  'theft-from-the-person': 'Theft from the person', 'other-crime': 'Other crime', 'robbery': 'Robbery',
+  'possession-of-weapons': 'Possession of weapons',
+};
+
+let housing = null, crime = null;
+let housingLayer = null, crimeLayer = null;
+const shadeLayer = L.layerGroup().addTo(map);
+
+function crimeCount(counts, type) {
+  const t = CRIME_TYPES.find(c => c.key === type);
+  return counts.reduce((sum, n, i) => (!t.cats || t.cats.includes(crime.categories[i]) ? sum + n : sum), 0);
+}
+
+// Bins at the 50th/75th/90th/97th percentile of non-empty cells, rounded to tidy numbers.
+function crimeBins(type) {
+  const values = crime.cells.map(c => crimeCount(c[2], type)).filter(v => v > 0).sort((a, b) => a - b);
+  const tidy = v => (v < 10 ? Math.max(1, Math.round(v)) : v < 100 ? Math.round(v / 5) * 5 : Math.round(v / 25) * 25);
+  // Each edge must be above the previous one (and above 1, the smallest count), so no band is empty.
+  const bins = [];
+  for (const q of [0.5, 0.75, 0.9, 0.97]) bins.push(Math.max(tidy(values[Math.floor(q * (values.length - 1))] || 1), (bins.at(-1) ?? 1) + 1));
+  return bins;
+}
+
+function renderLegend(shade, bins) {
+  const el = document.getElementById('legend');
+  if (shade === 'none') { el.innerHTML = ''; return; }
+  const colors = shade === 'crime' ? CRIME_COLORS : HOUSING_COLORS;
+  const label = shade === 'crime'
+    ? `${binsLabel(bins, false)}<div class="caption">crimes per ~250 m square, ${fmtMonth(crime.months[0])} – ${fmtMonth(crime.months[1])}</div>`
+    : `${binsLabel(bins, true)}<div class="caption">share of households, Census 2021</div>`;
+  el.innerHTML = `<div class="bar">${colors.map(c => `<div style="background:${c}"></div>`).join('')}</div>${label}`;
+}
+const binsLabel = (bins, asPct) =>
+  `<div class="ticks"><span>${asPct ? '0%' : '1'}</span>${bins.map(b => `<span>${asPct ? pct(b) : b}</span>`).join('')}<span>${asPct ? '100%' : 'max'}</span></div>`;
+
+function renderShade() {
+  const shade = document.querySelector('input[name=shade]:checked').value;
+  const type = document.getElementById('crime-type').value;
+  document.getElementById('crime-type-row').style.display = shade === 'crime' ? '' : 'none';
+  shadeLayer.clearLayers();
+  if (shade === 'council' || shade === 'social') {
+    if (!housing) return;
+    const value = shade === 'council' ? p => share(p, 'council') : socialShare;
+    housingLayer = L.geoJSON(housing, {
+      renderer: canvas, interactive: false,
+      style: f => ({ fillColor: HOUSING_COLORS[binIndex(value(f.properties), HOUSING_BINS)], fillOpacity: 0.6, color: '#fff', weight: 0.5, opacity: 0.6 }),
+    }).addTo(shadeLayer);
+    renderLegend(shade, HOUSING_BINS);
+  } else if (shade === 'crime') {
+    if (!crime) return;
+    const bins = crimeBins(type);
+    const [s, w] = crime.origin, [dLat, dLon] = crime.cell;
+    for (const [i, j, counts] of crime.cells) {
+      const n = crimeCount(counts, type);
+      if (!n) continue;
+      L.rectangle([[s + i * dLat, w + j * dLon], [s + (i + 1) * dLat, w + (j + 1) * dLon]], {
+        renderer: canvas, interactive: false, stroke: false,
+        fillColor: CRIME_COLORS[binIndex(n, bins)], fillOpacity: 0.65,
+      }).addTo(shadeLayer);
+    }
+    renderLegend(shade, bins);
+  } else {
+    renderLegend('none');
+  }
+}
+
+document.getElementById('crime-type').innerHTML = CRIME_TYPES.map(t => `<option value="${t.key}">${t.label}</option>`).join('');
+document.querySelectorAll('input[name=shade]').forEach(el => el.addEventListener('change', renderShade));
+document.getElementById('crime-type').addEventListener('change', renderShade);
+
+// ---------------------------------------------------------------------------
+// Places: supermarkets by price tier, bakeries, markets, Asian shops
+// ---------------------------------------------------------------------------
+const PLACE_TYPES = [
+  { key: 'budget', label: 'Budget supermarkets', hint: 'Aldi, Lidl, Iceland, Asda', color: '#2e7d32', on: true },
+  { key: 'mid', label: 'Mid-range supermarkets', hint: "Tesco, Sainsbury's, Co-op, Morrisons", color: '#1565c0', on: true },
+  { key: 'premium', label: 'Premium supermarkets', hint: 'Waitrose, M&S', color: '#6a1b9a', on: true },
+  { key: 'convenience', label: 'Convenience chains', hint: 'Londis, Spar, Nisa, Premier…', color: '#78909c', on: false },
+  { key: 'independent', label: 'Independent corner shops', color: '#b0bec5', on: false },
+  { key: 'bakery', label: 'Bakeries', color: '#f9a825', on: true },
+  { key: 'market', label: 'Markets', color: '#ef6c00', on: true },
+  { key: 'asian', label: 'Asian food shops', color: '#c2185b', on: true },
+];
+const placeType = p => (p.kind === 'grocery' ? (p.tier === 'other' ? 'independent' : p.tier) : p.kind);
+const typeInfo = key => PLACE_TYPES.find(t => t.key === key);
+const TIER_NOTE = {
+  budget: 'Budget supermarket', mid: 'Mid-range supermarket', premium: 'Premium supermarket',
+  convenience: 'Convenience chain (usually pricier than supermarkets)', independent: 'Independent shop',
+};
+
+let shops = [];
+const placeLayers = Object.fromEntries(PLACE_TYPES.map(t => [t.key, L.layerGroup()]));
+
+function shopPopup(p) {
+  const kind = p.kind === 'grocery' ? TIER_NOTE[placeType(p)] + (p.small ? ', small store' : '')
+    : { bakery: 'Bakery', market: 'Market', asian: 'Asian food shop' }[p.kind];
+  const website = p.website && /^https?:\/\//.test(p.website)
+    ? `<div class="v"><a href="${esc(p.website)}" target="_blank" rel="noopener">Website</a></div>` : '';
+  return `<div class="popup"><div class="k">${esc(p.name)}</div><div class="v">${esc(kind)}${p.cuisine ? ` · ${esc(p.cuisine.replace(/;/g, ', '))}` : ''}</div>
+    ${p.address || p.postcode ? `<div class="v">${esc([p.address, p.postcode].filter(Boolean).join(', '))}</div>` : ''}
+    ${p.hours ? `<div class="v">Hours: ${esc(p.hours)}</div>` : ''}${website}
+    <div class="v"><a href="https://www.openstreetmap.org/${esc(p.osm)}" target="_blank" rel="noopener">View or edit on OpenStreetMap</a></div></div>`;
+}
+
+function renderPlaces() {
+  for (const f of shops) {
+    const p = f.properties;
+    const t = typeInfo(placeType(p));
+    const [lon, lat] = f.geometry.coordinates;
+    L.circleMarker([lat, lon], {
+      pane: 'shops', radius: p.small || t.key === 'independent' || t.key === 'convenience' ? 5 : 7,
+      color: '#fff', weight: 2, fillColor: t.color, fillOpacity: 1,
+    }).bindPopup(shopPopup(p)).addTo(placeLayers[t.key]);
+  }
+  document.getElementById('place-toggles').innerHTML = PLACE_TYPES.map(t => {
+    const n = shops.filter(f => placeType(f.properties) === t.key).length;
+    return `<label title="${esc(t.hint || '')}"><input type="checkbox" data-place="${t.key}" ${t.on ? 'checked' : ''}>
+      <span class="dot" style="background:${t.color}"></span> ${t.label} <span class="count">(${n})</span></label>`;
+  }).join('');
+  document.querySelectorAll('#place-toggles input').forEach(box => {
+    const sync = () => (box.checked ? placeLayers[box.dataset.place].addTo(map) : map.removeLayer(placeLayers[box.dataset.place]));
+    box.addEventListener('change', sync);
+    sync();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Load data
+// ---------------------------------------------------------------------------
+const statusEl = document.getElementById('status');
+function setStatus(msg) { statusEl.textContent = msg; statusEl.style.display = msg ? 'block' : 'none'; }
+
+async function loadJson(path) {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return res.json();
+}
+
+(async () => {
+  setStatus('Loading data…');
+  const [h, c, s] = await Promise.allSettled([
+    loadJson('data/housing.geojson'), loadJson('data/crime.json'), loadJson('data/shops.geojson'),
+  ]);
+  if (h.status === 'fulfilled') housing = h.value;
+  if (c.status === 'fulfilled') crime = c.value;
+  if (s.status === 'fulfilled') { shops = s.value.features; renderPlaces(); }
+  const failed = [h, c, s].filter(r => r.status === 'rejected');
+  setStatus(failed.length ? 'Some data failed to load. Run fetch_neighbourhood_data.py and serve the page over http(s).' : '');
+  renderShade();
+})();
+
+// ---------------------------------------------------------------------------
+// Click: report for a location
+// ---------------------------------------------------------------------------
+function pointInRing(pt, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function areaAt(latlng) {
+  const pt = [latlng.lng, latlng.lat];
+  return housing?.features.find(f => {
+    const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+    return polys.some(rings => pointInRing(pt, rings[0]) && !rings.slice(1).some(r => pointInRing(pt, r)));
+  });
+}
+
+const totals = () => housing.features.reduce((acc, f) => {
+  for (const k of ['households', ...TENURE.map(t => t.key)]) acc[k] = (acc[k] || 0) + (f.properties[k] || 0);
+  return acc;
+}, {});
+
+function housingSection(latlng) {
+  const area = areaAt(latlng);
+  if (!area) return '<h4>Housing</h4><p class="hint">No Census data for this spot.</p>';
+  const p = area.properties, all = totals();
+  const bar = TENURE.map(t => `<div style="background:${t.color};width:${share(p, t.key) * 100}%"></div>`).join('');
+  const rows = TENURE.map(t => `<li><span class="sw" style="background:${t.color}"></span>${t.label}<span>${pct(share(p, t.key))}</span></li>`).join('');
+  return `<h4>Housing (Census 2021, ${p.households} households nearby)</h4>
+    <div class="tenure-bar">${bar}</div><ul class="tenure-list">${rows}</ul>
+    <p class="hint">Social housing here: <b>${pct(socialShare(p))}</b>, against ${pct(socialShare(all))} across the whole map.</p>`;
+}
+
+const CRIME_RADIUS_M = 500;
+function crimeSection(latlng) {
+  if (!crime) return '';
+  const [s, w] = crime.origin, [dLat, dLon] = crime.cell;
+  const byCat = new Array(crime.categories.length).fill(0);
+  for (const [i, j, counts] of crime.cells) {
+    if (latlng.distanceTo([s + (i + 0.5) * dLat, w + (j + 0.5) * dLon]) > CRIME_RADIUS_M) continue;
+    counts.forEach((n, k) => { byCat[k] += n; });
+  }
+  const total = byCat.reduce((a, b) => a + b, 0);
+  const top = byCat.map((n, k) => [crime.categories[k], n]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  return `<h4>Crime within ${CRIME_RADIUS_M} m, ${fmtMonth(crime.months[0])} – ${fmtMonth(crime.months[1])}</h4>
+    <p class="hint"><b>${total}</b> crimes reported (about ${Math.round(total / 12)} a month).</p>
+    <ul class="near-list">${top.map(([cat, n]) => `<li><span></span>${esc(CRIME_LABEL[cat] || cat)}<span class="d">${n}</span></li>`).join('')}</ul>`;
+}
+
+function nearestSection(latlng) {
+  if (!shops.length) return '';
+  const rows = PLACE_TYPES.filter(t => t.key !== 'independent').map(t => {
+    let best = null;
+    for (const f of shops) {
+      if (placeType(f.properties) !== t.key) continue;
+      const [lon, lat] = f.geometry.coordinates;
+      const d = latlng.distanceTo([lat, lon]);
+      if (!best || d < best.d) best = { d, p: f.properties };
+    }
+    if (!best) return '';
+    // Straight-line distance; walking is typically ~1.3x longer, at ~80 m a minute.
+    const walk = Math.max(1, Math.round((best.d * 1.3) / 80));
+    const dist = best.d < 1000 ? `${Math.round(best.d / 10) * 10} m` : `${(best.d / 1000).toFixed(1)} km`;
+    return `<li><span class="dot" style="background:${t.color}"></span><span>${esc(best.p.name)} <span class="hint">· ${t.label.toLowerCase()}</span></span>
+      <span class="d">${dist} · ~${walk} min walk</span></li>`;
+  }).join('');
+  return `<h4>Nearest places</h4><ul class="near-list">${rows}</ul>`;
+}
+
+async function placeName(latlng) {
+  try {
+    const res = await fetch(`https://photon.komoot.io/reverse?lat=${latlng.lat}&lon=${latlng.lng}&lang=en`);
+    const p = (await res.json()).features[0]?.properties || {};
+    return [p.name || p.street, p.district || p.city].filter(Boolean).join(', ');
+  } catch { return ''; }
+}
+
+const report = document.getElementById('report');
+const reportBody = document.getElementById('report-body');
+let selected = null, clickSeq = 0;
+document.getElementById('report-close').addEventListener('click', () => {
+  report.hidden = true;
+  if (selected) map.removeLayer(selected);
+});
+
+map.on('click', async e => {
+  const seq = ++clickSeq;
+  if (selected) map.removeLayer(selected);
+  selected = L.circleMarker(e.latlng, { radius: 8, color: '#fff', weight: 3, fillColor: '#111', fillOpacity: 1 }).addTo(map);
+  report.hidden = false;
+  const body = `<div class="coords">${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}</div>
+    ${housing ? housingSection(e.latlng) : ''}${crimeSection(e.latlng)}${nearestSection(e.latlng)}`;
+  reportBody.innerHTML = `<h3>Selected location</h3>${body}`;
+  const name = await placeName(e.latlng);
+  if (seq === clickSeq && name) reportBody.innerHTML = `<h3>${esc(name)}</h3>${body}`;
+});
+
+// ---------------------------------------------------------------------------
+// Search: UK postcodes via postcodes.io, anything else via Photon
+// ---------------------------------------------------------------------------
+const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
+async function geocode(q) {
+  if (POSTCODE.test(q)) {
+    const res = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(q)}`);
+    if (res.status === 404) return null;
+    const { result } = await res.json();
+    return { lat: result.latitude, lng: result.longitude, label: `${result.postcode}, ${result.admin_district}` };
+  }
+  const params = new URLSearchParams({ q, limit: 1, lang: 'en', lat: 51.752, lon: -1.2577 });
+  const [hit] = (await (await fetch(`https://photon.komoot.io/api/?${params}`)).json()).features;
+  if (!hit) return null;
+  const p = hit.properties;
+  const label = [p.name, [p.housenumber, p.street].filter(Boolean).join(' '), p.city, p.postcode].filter(Boolean).join(', ');
+  return { lat: hit.geometry.coordinates[1], lng: hit.geometry.coordinates[0], label };
+}
+
+document.getElementById('search').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = document.getElementById('q').value.trim();
+  const msg = document.getElementById('search-msg');
+  if (!q) return;
+  msg.textContent = 'Searching…';
+  try {
+    const hit = await geocode(q);
+    if (!hit) { msg.textContent = 'No match found.'; return; }
+    msg.textContent = hit.label;
+    const ll = L.latLng(hit.lat, hit.lng);
+    map.setView(ll, 16);
+    map.fire('click', { latlng: ll });
+  } catch (err) {
+    msg.textContent = `Search failed: ${err.message}`;
+  }
+});
+
+const panel = document.getElementById('panel');
+document.getElementById('collapse').addEventListener('click', () => {
+  panel.classList.toggle('collapsed');
+  document.getElementById('collapse').textContent = panel.classList.contains('collapsed') ? '▴' : '▾';
+});
+</script>
+</body>
+</html>

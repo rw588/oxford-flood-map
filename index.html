@@ -39,6 +39,10 @@
   .panel input[type=range] { width: 100%; }
   .collapse-btn { display: none; }
 
+  .tabs { display: flex; gap: 4px; margin: -4px 0 10px; }
+  .tabs a { flex: 1; text-align: center; padding: 5px 8px; border-radius: 6px; font-size: 13px; text-decoration: none; color: var(--accent); background: #eceaf6; }
+  .tabs a[aria-current="page"] { background: var(--accent); color: #fff; }
+
   #search { display: flex; gap: 6px; }
   #search input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
   #search button { padding: 6px 10px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
@@ -150,6 +154,7 @@
 <div id="map"></div>
 
 <div class="panel" id="panel">
+  <nav class="tabs"><a href="./" aria-current="page">Flood risk</a><a href="neighbourhood.html">Neighbourhood</a></nav>
   <button class="collapse-btn" id="collapse" aria-label="Toggle panel">▾</button>
   <h1>Oxford Flood Risk</h1>
   <p class="sub">Environment Agency flood risk and flood history on OpenStreetMap. Click anywhere for details.</p>

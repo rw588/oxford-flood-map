@@ -14,7 +14,21 @@ An interactive map of flood risk in Oxford. Pick any spot and see how often it i
   - photos of each flood: Environment Agency aerial photos, ground photos from [Geograph](https://www.geograph.org.uk/), and a link to search the web for more
 - **Aerial flood photos on the map.** 250 photos from the Environment Agency's flood flights over Oxford in November 2012 and January–February 2014. Each marker's arrow shows which way the camera faced.
 
-This is an indicative national model, not an assessment of individual properties. For an official check, use GOV.UK's [Check your long term flood risk](https://check-long-term-flood-risk.service.gov.uk/) service, and see [live flood warnings](https://check-for-flooding.service.gov.uk/).
+### Neighbourhood page
+
+A second tab, [`neighbourhood.html`](neighbourhood.html) ([live](https://rw588.github.io/oxford-flood-map/neighbourhood.html)), maps the rest of what you'd want to know about an area:
+
+- **Council and social housing.** The share of households renting from the council, or from the council plus housing associations, for each Census 2021 output area (about 130 households each). There is no official map of council estates, so this is the closest open measure.
+- **Crime.** Street-level crime from data.police.uk for the last 12 months, counted on a grid of roughly 250 m squares. You can filter by type, such as burglary, violence or bike theft. Busy areas like the city centre score high because of footfall.
+- **Food shops.** Supermarkets coloured by price point:
+  - **budget:** Aldi, Lidl, Iceland, Asda
+  - **mid-range:** Tesco, Sainsbury's, Co-op, Morrisons
+  - **premium:** Waitrose, M&S
+
+  The map also shows convenience stores, bakeries, markets and Asian food shops, all from OpenStreetMap.
+- **A report for any spot.** Clicking a spot shows the housing mix, the crimes within 500 m, and the nearest shop of each type with a walking time.
+
+The flood risk figures are from an indicative national model, not an assessment of individual properties. For an official check, use GOV.UK's [Check your long term flood risk](https://check-long-term-flood-risk.service.gov.uk/) service, and see [live flood warnings](https://check-for-flooding.service.gov.uk/).
 
 ## Data sources
 
@@ -26,6 +40,9 @@ This is an indicative national model, not an assessment of individual properties
 | Aerial flood photos (in `photos/`) | [Environment Agency oblique aerial photography](https://www.data.gov.uk/dataset/oblique-aerial-photography) | OGL v3.0 |
 | Ground photos | [Geograph Britain and Ireland](https://www.geograph.org.uk/), loaded live | CC BY-SA 2.0, credited per photo |
 | Map | [OpenStreetMap](https://www.openstreetmap.org/copyright) data. Tiles by [OpenStreetMap Deutschland](https://openstreetmap.de) and [OpenStreetMap France](https://openstreetmap.fr/) | ODbL |
+| Household tenure (in `data/`) | [Census 2021 TS054](https://www.nomisweb.co.uk/datasets/c2021ts054) via Nomis; [output area boundaries](https://geoportal.statistics.gov.uk/), ONS | OGL v3.0 |
+| Street-level crime (in `data/`) | [data.police.uk](https://data.police.uk/) | OGL v3.0 |
+| Shops and markets (in `data/`) | [OpenStreetMap](https://www.openstreetmap.org/copyright) via the Overpass API | ODbL |
 | Search | [postcodes.io](https://postcodes.io/) for postcodes, [Photon](https://photon.komoot.io/) for addresses | |
 
 The method behind the risk bands is described in the [National assessment of flood and coastal erosion risk in England 2024](https://www.gov.uk/government/publications/national-assessment-of-flood-and-coastal-erosion-risk-in-england-2024).
@@ -54,6 +71,13 @@ To refresh the aerial photos, or to cover a different area (this needs Pillow, a
 ```sh
 pip install pillow
 python3 fetch_flood_photos.py --bbox 51.70,-1.36,51.80,-1.15   # min_lat,min_lon,max_lat,max_lon
+```
+
+To refresh the neighbourhood data (Census tenure, the last 12 months of crime, and shops):
+
+```sh
+python3 fetch_neighbourhood_data.py            # everything
+python3 fetch_neighbourhood_data.py --only crime   # just one dataset
 ```
 
 ## Licence
