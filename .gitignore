@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 _test*.html
 _shot.html
+osm_raw.json

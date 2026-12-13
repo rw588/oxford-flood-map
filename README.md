@@ -28,6 +28,25 @@ A second tab, [`neighbourhood.html`](neighbourhood.html) ([live](https://rw588.g
   The map also shows convenience stores, bakeries, markets and Asian food shops, all from OpenStreetMap.
 - **A report for any spot.** Clicking a spot shows the housing mix, the crimes within 500 m, and the nearest shop of each type with a walking time.
 
+### Run & ride page
+
+A third tab, [`routes.html`](routes.html) ([live](https://rw588.github.io/oxford-flood-map/routes.html)), measures distances along real paths from Oxford Ionics (Unit 6A, Oxford Technology Park, Kidlington). You can drag the start marker to measure from anywhere else.
+
+- **Running distance.** Every path and street is coloured by how far it is on foot from the start. You can measure by the shortest route or by the nicest one, and choose to show only off-road paths.
+- **Cycling distance.** The same map on the cycling network. Cycling is only counted where it's allowed, one-way streets are respected, and dual carriageways are left out. You can choose a quieter route that favours cycle paths, and choose to show only cycle paths and lanes.
+- **Run planner.** Rate each kind of surface from *Love* to *Avoid*:
+  - towpaths and riverside paths
+  - parks, meadows and fields
+  - other trails
+  - paved paths
+  - quiet streets
+  - minor roads
+  - main roads, and the pavements beside them
+
+  The planner then suggests loops of the distance you ask for, or routes through waypoints you click. It also shows what surfaces each route is on, and exports it as GPX.
+
+Routing runs in the browser on a graph built from OpenStreetMap by [`fetch_routes_data.py`](fetch_routes_data.py).
+
 The flood risk figures are from an indicative national model, not an assessment of individual properties. For an official check, use GOV.UK's [Check your long term flood risk](https://check-long-term-flood-risk.service.gov.uk/) service, and see [live flood warnings](https://check-for-flooding.service.gov.uk/).
 
 ## Data sources
@@ -43,6 +62,7 @@ The flood risk figures are from an indicative national model, not an assessment 
 | Household tenure (in `data/`) | [Census 2021 TS054](https://www.nomisweb.co.uk/datasets/c2021ts054) via Nomis; [output area boundaries](https://geoportal.statistics.gov.uk/), ONS | OGL v3.0 |
 | Street-level crime (in `data/`) | [data.police.uk](https://data.police.uk/) | OGL v3.0 |
 | Shops and markets (in `data/`) | [OpenStreetMap](https://www.openstreetmap.org/copyright) via the Overpass API | ODbL |
+| Path, cycle and road network; rivers; parks and fields (in `data/network.json`) | [OpenStreetMap](https://www.openstreetmap.org/copyright) via the Overpass API | ODbL |
 | Search | [postcodes.io](https://postcodes.io/) for postcodes, [Photon](https://photon.komoot.io/) for addresses | |
 
 The method behind the risk bands is described in the [National assessment of flood and coastal erosion risk in England 2024](https://www.gov.uk/government/publications/national-assessment-of-flood-and-coastal-erosion-risk-in-england-2024).
@@ -78,6 +98,12 @@ To refresh the neighbourhood data (Census tenure, the last 12 months of crime, a
 ```sh
 python3 fetch_neighbourhood_data.py            # everything
 python3 fetch_neighbourhood_data.py --only crime   # just one dataset
+```
+
+To rebuild the running and cycling network (`--cache` keeps the raw download, so you can re-run the classification without downloading again):
+
+```sh
+python3 fetch_routes_data.py --cache osm_raw.json
 ```
 
 ## Licence

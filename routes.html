@@ -1,0 +1,1001 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run and Ride Oxford</title>
+<meta name="description" content="Running and cycling distances from Oxford Ionics (Unit 6A, Oxford Technology Park, Kidlington), and a run planner that favours towpaths, fields and trails over busy roads.">
+<meta property="og:title" content="Run and Ride Oxford">
+<meta property="og:description" content="How far is it by foot or bike from Oxford Ionics, and where are the nice running routes?">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 26c6-2 6-10 12-10s6-8 12-10' stroke='%230d0887' stroke-width='4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --panel-bg: rgba(255, 255, 255, 0.96);
+    --text: #1d1d1f;
+    --muted: #5f6368;
+    --border: #d9d9de;
+    --accent: #0d0887;
+  }
+  html, body { height: 100%; margin: 0; background: #f2f2f2; }
+  body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); }
+  #map { position: absolute; inset: 0; }
+
+  .panel, #report {
+    position: absolute; top: 12px; z-index: 1000; box-sizing: border-box;
+    max-height: calc(100vh - 48px); overflow-y: auto;
+    background: var(--panel-bg); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.15); padding: 14px 16px;
+  }
+  .panel { left: 12px; width: 330px; max-width: calc(100vw - 32px); }
+  .panel h1 { font-size: 17px; margin: 0 0 2px; }
+  .panel .sub { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 14px 0 6px; }
+  .panel label { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 0; }
+  .panel select, .panel input[type=text], .panel input[type=number] { font: inherit; padding: 2px 4px; }
+  .collapse-btn { display: none; }
+  [hidden] { display: none !important; }
+
+  .tabs { display: flex; gap: 4px; margin: -4px 0 10px; }
+  .tabs a { flex: 1; text-align: center; padding: 5px 6px; border-radius: 6px; font-size: 13px; text-decoration: none; color: var(--accent); background: #eceaf6; }
+  .tabs a[aria-current="page"] { background: var(--accent); color: #fff; }
+
+  .modes { display: flex; border: 1px solid var(--accent); border-radius: 7px; overflow: hidden; }
+  .modes label { flex: 1; justify-content: center; padding: 6px 4px !important; font-size: 13px; text-align: center; }
+  .modes input { position: absolute; opacity: 0; pointer-events: none; }
+  .modes label:has(input:checked) { background: var(--accent); color: #fff; }
+  .modes label + label { border-left: 1px solid var(--accent); }
+
+  #search { display: flex; gap: 6px; }
+  #search input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+  button.primary, #search button { padding: 6px 10px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+  button.secondary { padding: 4px 9px; border: 1px solid var(--border); border-radius: 6px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #search-msg { color: var(--muted); font-size: 12px; min-height: 1em; margin-top: 4px; }
+
+  .legend .bar { display: flex; height: 14px; border-radius: 3px; overflow: hidden; border: 1px solid rgba(0,0,0,.2); }
+  .legend .bar div { flex: 1; }
+  .legend .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .legend .caption { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  .prefs { display: grid; grid-template-columns: 22px 1fr auto; gap: 3px 6px; align-items: center; font-size: 13px; }
+  .sw { display: inline-block; width: 18px; height: 5px; border-radius: 3px; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+  .row input[type=number] { width: 56px; }
+  .row input[type=text] { width: 52px; }
+
+  .sources { margin: 0; padding-left: 16px; font-size: 12px; }
+  .sources li { margin: 3px 0; }
+  .sources a { color: var(--accent); }
+  .note { font-size: 11px; color: var(--muted); margin-top: 12px; }
+  .note a { color: inherit; }
+  .hint { color: var(--muted); font-size: 12px; }
+
+  #report { right: 12px; width: 360px; max-width: calc(100vw - 32px); }
+  #report h3 { font-size: 16px; margin: 0 24px 2px 0; }
+  #report h4 { font-size: 13px; margin: 12px 0 4px; padding-top: 10px; border-top: 1px solid var(--border); }
+  #report-close { position: absolute; top: 8px; right: 10px; border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted); }
+  .big { font-size: 22px; font-weight: 650; }
+  .big small { font-size: 13px; font-weight: 400; color: var(--muted); }
+  .mix-bar { display: flex; height: 12px; border-radius: 3px; overflow: hidden; margin: 6px 0 4px; }
+  .mix-list { margin: 0; padding: 0; list-style: none; font-size: 12px; }
+  .mix-list li { display: grid; grid-template-columns: 22px 1fr auto auto; gap: 6px; align-items: center; padding: 1px 0; }
+  .mix-list .d { color: var(--muted); text-align: right; min-width: 3.2em; }
+  .loops { display: grid; gap: 6px; }
+  .loop { text-align: left; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: #fff; cursor: pointer; font: inherit; }
+  .loop.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .loop .mix-bar { height: 7px; margin: 4px 0 0; }
+
+  .wp-marker { width: 22px; height: 22px; border-radius: 50%; background: #111; color: #fff; font: 600 12px/22px system-ui, sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); box-sizing: border-box; }
+  .start-marker { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 11px/26px system-ui, sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); box-sizing: border-box; }
+
+  #status {
+    position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    background: rgba(29,29,31,.85); color: #fff; padding: 6px 12px; border-radius: 16px; font-size: 13px;
+    pointer-events: none; display: none;
+  }
+
+  @media (max-width: 600px) {
+    .panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-width: none; max-height: 55vh; padding: 12px; }
+    .panel.collapsed .body { display: none; }
+    .collapse-btn { display: inline-block; float: right; border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--muted); }
+    #report { left: 12px; right: 12px; width: auto; max-width: none; max-height: 45vh; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="panel" id="panel">
+  <nav class="tabs"><a href="./">Flood risk</a><a href="neighbourhood.html">Neighbourhood</a><a href="routes.html" aria-current="page">Run &amp; ride</a></nav>
+  <button class="collapse-btn" id="collapse" aria-label="Toggle panel">▾</button>
+  <h1>Run &amp; ride from Oxford Ionics</h1>
+  <p class="sub">Distances along real paths from Unit 6A, Oxford Technology Park, Kidlington. Drag the
+    <b style="color:var(--accent)">start</b> marker to measure from somewhere else.</p>
+  <div class="body">
+    <div class="modes" role="radiogroup">
+      <label><input type="radio" name="mode" value="run" checked> Running</label>
+      <label><input type="radio" name="mode" value="bike"> Cycling</label>
+      <label><input type="radio" name="mode" value="plan"> Plan a run</label>
+    </div>
+
+    <!-- Distance modes -->
+    <section id="distance-ui">
+      <h2>Distance along the network</h2>
+      <label><input type="radio" name="via" value="shortest" checked> Shortest route</label>
+      <label><input type="radio" name="via" value="nice"> <span id="nice-label">Nicest route (your run preferences)</span></label>
+      <label><input type="checkbox" id="highlight"> <span id="highlight-label">Only show off-road paths</span></label>
+      <div class="legend" id="legend"></div>
+      <div class="row hint" id="pace-row">
+        <span id="pace-wrap">Running pace <input type="text" id="pace" value="5:30" aria-label="Running pace, minutes per km"> min/km</span>
+        <span id="speed-wrap" hidden>Cycling speed <input type="number" id="speed" value="16" min="5" max="40" aria-label="Cycling speed, km/h"> km/h</span>
+      </div>
+      <p class="hint">Click anywhere for the route there and how far it is.</p>
+    </section>
+
+    <!-- Run planner -->
+    <section id="plan-ui" hidden>
+      <h2>What do you like running on?</h2>
+      <div class="prefs" id="prefs"></div>
+      <label style="margin-top:6px"><input type="checkbox" id="dark"> After dark: prefer lit paths</label>
+
+      <h2>Suggest a loop</h2>
+      <div class="row">
+        <input type="number" id="loop-km" value="10" min="2" max="42" step="0.5" aria-label="Loop distance in km"> km
+        <button class="primary" id="find-loops">Find loops</button>
+      </div>
+      <h2>Or draw your own</h2>
+      <p class="hint" style="margin:0 0 4px">Click the map to add waypoints. Drag them to adjust; click one to remove it.</p>
+      <label><input type="checkbox" id="return" checked> Finish back at the start</label>
+      <div class="row">
+        <button class="secondary" id="undo">Undo</button>
+        <button class="secondary" id="clear">Clear</button>
+      </div>
+      <div class="row hint">Pace <input type="text" id="pace2" value="5:30" aria-label="Running pace, minutes per km"> min/km</div>
+    </section>
+
+    <h2>Start</h2>
+    <div class="row">
+      <span class="hint" id="start-label"></span>
+      <button class="secondary" id="reset-start" hidden>Back to Unit 6A</button>
+    </div>
+    <form id="search">
+      <input id="q" type="search" placeholder="Search an address or postcode" autocomplete="off">
+      <button type="submit">Go</button>
+    </form>
+    <div id="search-msg"></div>
+
+    <h2>Data sources</h2>
+    <ul class="sources">
+      <li>Paths, roads, rivers and green spaces: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL)</li>
+      <li>Unit 6A location: <a href="https://find-and-update.company-information.service.gov.uk/company/11795789" target="_blank" rel="noopener">Companies House</a> registered address, placed on the building mapped as unit 6a–6b on Technology Drive</li>
+    </ul>
+    <p class="note" id="data-note">
+      Routes are worked out in your browser on a network saved from OpenStreetMap. Towpaths and riverside paths are
+      paths within 35 m of the Thames, Cherwell or Oxford Canal; "beside main roads" means paths within 20 m of an
+      A or B road. Footpath access, surfaces and lighting are only as good as the map, so check anything unfamiliar.
+      Dual carriageways such as the A34 are left out of the cycling network.
+    </p>
+    <p class="note"><a href="https://github.com/rw588/oxford-flood-map" target="_blank" rel="noopener">Source code on GitHub</a></p>
+  </div>
+</div>
+
+<aside id="report" hidden>
+  <button id="report-close" aria-label="Close">×</button>
+  <div id="report-body"></div>
+</aside>
+<div id="status"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const $ = id => document.getElementById(id);
+const km = m => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 2 : 1)} km`);
+const fmtMin = s => (s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')} min`);
+const statusEl = $('status');
+const setStatus = msg => { statusEl.textContent = msg; statusEl.style.display = msg ? 'block' : 'none'; };
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+// ---------------------------------------------------------------------------
+// Categories and preferences
+// ---------------------------------------------------------------------------
+const CATS = [
+  { key: 'water', label: 'Towpaths & riverside', color: '#1f78b4', pref: 0 },
+  { key: 'green', label: 'Parks, meadows & fields', color: '#2ca02c', pref: 0 },
+  { key: 'trail', label: 'Other trails & tracks', color: '#a6761d', pref: 0 },
+  { key: 'path', label: 'Paved paths & alleys', color: '#8e6cc7', pref: 1 },
+  { key: 'quiet', label: 'Quiet streets', color: '#8fa3ad', pref: 2 },
+  { key: 'road', label: 'Minor roads', color: '#f39c12', pref: 3 },
+  { key: 'busy', label: 'Main roads & paths beside them', color: '#d62728', pref: 4 },
+];
+const PREF_LABELS = ['Love', 'Like', 'OK', 'Dislike', 'Avoid'];
+const PREF_MULT = [1, 1.3, 1.8, 3, 8];
+const FOOT = 1, BIKE_FWD = 2, BIKE_BACK = 4, CYCLE = 8, LIT = 16, UNPAVED = 32;
+
+const PREFS_KEY = 'run-prefs-v1';
+let prefs = CATS.map(c => c.pref);
+try { const saved = JSON.parse(localStorage.getItem(PREFS_KEY)); if (Array.isArray(saved) && saved.length === CATS.length) prefs = saved; } catch {}
+
+// ---------------------------------------------------------------------------
+// Map
+// ---------------------------------------------------------------------------
+const map = L.map('map', { minZoom: 11, maxZoom: 19, zoomControl: false }).setView([51.79, -1.29], 12);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+  maxZoom: 19, opacity: 0.55,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, tiles by <a href="https://openstreetmap.de">OpenStreetMap Deutschland</a>',
+}).addTo(map);
+map.createPane('network').style.zIndex = 350;
+map.createPane('route').style.zIndex = 450;
+
+// ---------------------------------------------------------------------------
+// Network: decode data/network.json into typed arrays
+// ---------------------------------------------------------------------------
+let N = 0, E = 0;
+let nodeLat, nodeLon, eU, eV, eLen, eCat, eFlags, eName, names;
+let vOff, vLat, vLon, vMx, vMy; // every vertex of every edge, endpoints included
+let adjStart, adjEdge, adjDir;
+const edgeGrid = new Map();
+const GRID = 0.005;
+const gridKey = (i, j) => i * 100000 + j;
+let KX, KY; // metres per degree
+
+function decode(net) {
+  names = net.names;
+  N = net.nodes.length / 2;
+  nodeLat = new Float64Array(N); nodeLon = new Float64Array(N);
+  let a = 0, b = 0;
+  for (let i = 0; i < N; i++) { a += net.nodes[2 * i]; b += net.nodes[2 * i + 1]; nodeLat[i] = a / 1e5; nodeLon[i] = b / 1e5; }
+  const ed = net.edges;
+  E = ed.u.length;
+  eU = Int32Array.from(ed.u); eV = Int32Array.from(ed.v); eLen = Float64Array.from(ed.len, x => x / 10);
+  eCat = Uint8Array.from(ed.cat); eFlags = Uint8Array.from(ed.flags); eName = Int32Array.from(ed.name);
+
+  let total = 0;
+  for (const g of ed.geom) total += g.length / 2 + 2;
+  vOff = new Int32Array(E + 1); vLat = new Float64Array(total); vLon = new Float64Array(total);
+  let k = 0;
+  for (let e = 0; e < E; e++) {
+    vOff[e] = k;
+    let la = Math.round(nodeLat[eU[e]] * 1e5), lo = Math.round(nodeLon[eU[e]] * 1e5);
+    vLat[k] = nodeLat[eU[e]]; vLon[k++] = nodeLon[eU[e]];
+    const g = ed.geom[e];
+    for (let i = 0; i < g.length; i += 2) { la += g[i]; lo += g[i + 1]; vLat[k] = la / 1e5; vLon[k++] = lo / 1e5; }
+    vLat[k] = nodeLat[eV[e]]; vLon[k++] = nodeLon[eV[e]];
+  }
+  vOff[E] = k;
+  vMx = new Float64Array(k); vMy = new Float64Array(k);
+  for (let i = 0; i < k; i++) {
+    vMx[i] = (vLon[i] + 180) / 360;
+    const s = Math.sin((vLat[i] * Math.PI) / 180);
+    vMy[i] = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+  }
+
+  // Adjacency (CSR): each edge appears at both ends.
+  const deg = new Int32Array(N + 1);
+  for (let e = 0; e < E; e++) { deg[eU[e]]++; deg[eV[e]]++; }
+  adjStart = new Int32Array(N + 1);
+  for (let i = 0; i < N; i++) adjStart[i + 1] = adjStart[i] + deg[i];
+  adjEdge = new Int32Array(2 * E); adjDir = new Int8Array(2 * E);
+  const fill = adjStart.slice(0, N);
+  for (let e = 0; e < E; e++) {
+    adjEdge[fill[eU[e]]] = e; adjDir[fill[eU[e]]++] = 1;
+    adjEdge[fill[eV[e]]] = e; adjDir[fill[eV[e]]++] = -1;
+  }
+
+  // Spatial grid of edges for drawing and snapping.
+  for (let e = 0; e < E; e++) {
+    let s = 90, w = 180, n = -90, east = -180;
+    for (let i = vOff[e]; i < vOff[e + 1]; i++) {
+      s = Math.min(s, vLat[i]); n = Math.max(n, vLat[i]); w = Math.min(w, vLon[i]); east = Math.max(east, vLon[i]);
+    }
+    for (let i = Math.floor(s / GRID); i <= Math.floor(n / GRID); i++)
+      for (let j = Math.floor(w / GRID); j <= Math.floor(east / GRID); j++) {
+        const key = gridKey(i, j);
+        if (!edgeGrid.has(key)) edgeGrid.set(key, []);
+        edgeGrid.get(key).push(e);
+      }
+  }
+  const lat0 = (net.bbox[0] + net.bbox[2]) / 2;
+  KX = 111320 * Math.cos((lat0 * Math.PI) / 180); KY = 110540;
+}
+
+function edgesNear(lat, lon, radiusM) {
+  const di = Math.ceil(radiusM / KY / GRID), dj = Math.ceil(radiusM / KX / GRID);
+  const i0 = Math.floor(lat / GRID), j0 = Math.floor(lon / GRID);
+  const out = new Set();
+  for (let i = i0 - di; i <= i0 + di; i++)
+    for (let j = j0 - dj; j <= j0 + dj; j++) for (const e of edgeGrid.get(gridKey(i, j)) || []) out.add(e);
+  return out;
+}
+
+// Cumulative distance along an edge's vertices, scaled so the end equals its stored length.
+function edgeCum(e) {
+  const n = vOff[e + 1] - vOff[e], cum = new Float64Array(n);
+  for (let i = 1; i < n; i++) {
+    const p = vOff[e] + i;
+    cum[i] = cum[i - 1] + Math.hypot((vLat[p] - vLat[p - 1]) * KY, (vLon[p] - vLon[p - 1]) * KX);
+  }
+  const scale = cum[n - 1] > 0 ? eLen[e] / cum[n - 1] : 0;
+  for (let i = 0; i < n; i++) cum[i] *= scale;
+  return cum;
+}
+
+// Points along edge e from distance `from` to `to` (metres from its start, either order).
+function partial(e, from, to) {
+  const cum = edgeCum(e), o = vOff[e], n = cum.length;
+  const at = d => {
+    let i = 1;
+    while (i < n - 1 && cum[i] < d) i++;
+    const t = cum[i] > cum[i - 1] ? (d - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0;
+    return [vLat[o + i - 1] + t * (vLat[o + i] - vLat[o + i - 1]), vLon[o + i - 1] + t * (vLon[o + i] - vLon[o + i - 1])];
+  };
+  const lo = Math.min(from, to), hi = Math.max(from, to);
+  const pts = [at(lo)];
+  for (let i = 0; i < n; i++) if (cum[i] > lo && cum[i] < hi) pts.push([vLat[o + i], vLon[o + i]]);
+  pts.push(at(hi));
+  return from <= to ? pts : pts.reverse();
+}
+
+const allowed = (e, dir, mode) => (mode === 'bike' ? eFlags[e] & (dir > 0 ? BIKE_FWD : BIKE_BACK) : eFlags[e] & FOOT);
+
+// Snap a point to the nearest usable edge. `extra(e)` adds a penalty in metres (to prefer nicer edges).
+function snap(lat, lon, mode, radius = 400, extra = null) {
+  let best = null;
+  for (const e of edgesNear(lat, lon, radius)) {
+    if (!allowed(e, 1, mode) && !allowed(e, -1, mode)) continue;
+    if (mode === 'plan' && !reachable[eU[e]]) continue;
+    const o = vOff[e], cum = edgeCum(e);
+    for (let i = o; i < vOff[e + 1] - 1; i++) {
+      const ax = (vLon[i] - lon) * KX, ay = (vLat[i] - lat) * KY, bx = (vLon[i + 1] - lon) * KX, by = (vLat[i + 1] - lat) * KY;
+      const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+      const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+      const d = Math.hypot(ax + t * dx, ay + t * dy);
+      if (d > radius) continue;
+      const score = d + (extra ? extra(e) : 0);
+      if (!best || score < best.score) {
+        const along = cum[i - o] + t * (cum[i - o + 1] - cum[i - o]);
+        best = { e, along, score, d, lat: vLat[i] + t * (vLat[i + 1] - vLat[i]), lon: vLon[i] + t * (vLon[i + 1] - vLon[i]) };
+      }
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Routing
+// ---------------------------------------------------------------------------
+class Heap {
+  constructor() { this.k = []; this.v = []; }
+  get size() { return this.k.length; }
+  push(key, val) {
+    const k = this.k, v = this.v;
+    let i = k.length; k.push(key); v.push(val);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (k[p] <= key) break;
+      k[i] = k[p]; v[i] = v[p]; i = p;
+    }
+    k[i] = key; v[i] = val;
+  }
+  pop() {
+    const k = this.k, v = this.v, top = v[0], key = k.pop(), val = v.pop();
+    if (k.length) {
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= k.length) break;
+        if (c + 1 < k.length && k[c + 1] < k[c]) c++;
+        if (k[c] >= key) break;
+        k[i] = k[c]; v[i] = v[c]; i = c;
+      }
+      k[i] = key; v[i] = val;
+    }
+    return top;
+  }
+}
+
+// Cost per metre of each edge for a routing profile.
+function weightFn(profile) {
+  if (profile === 'shortest') return () => 1;
+  if (profile === 'bike-quiet') {
+    const base = [1.3, 1.4, 1.5, 1.3, 1.15, 1.8, 4];
+    return e => (eFlags[e] & CYCLE ? (eCat[e] === 6 ? 1.3 : 1) : base[eCat[e]]) * (eFlags[e] & UNPAVED ? 1.3 : 1);
+  }
+  const mult = prefs.map(p => PREF_MULT[p]);
+  const dark = $('dark').checked;
+  return e => mult[eCat[e]] * (dark && !(eFlags[e] & LIT) ? 2.5 : 1);
+}
+
+// Dijkstra from a snapped point. Stops early once every node in `targets` is settled.
+function search(from, mode, w, { targets = null, penalty = null } = {}) {
+  const g = new Float64Array(N).fill(Infinity), d = new Float64Array(N), prev = new Int32Array(N).fill(-1);
+  const done = new Uint8Array(N), heap = new Heap();
+  const e0 = from.e, L = eLen[e0], w0 = w(e0);
+  if (allowed(e0, -1, mode)) { g[eU[e0]] = from.along * w0; d[eU[e0]] = from.along; heap.push(g[eU[e0]], eU[e0]); }
+  if (allowed(e0, 1, mode)) {
+    const c = (L - from.along) * w0;
+    if (c < g[eV[e0]]) { g[eV[e0]] = c; d[eV[e0]] = L - from.along; heap.push(c, eV[e0]); }
+  }
+  let left = targets ? targets.length : -1;
+  while (heap.size) {
+    const n = heap.pop();
+    if (done[n]) continue;
+    done[n] = 1;
+    if (targets && targets.includes(n) && --left <= 0) break;
+    for (let a = adjStart[n]; a < adjStart[n + 1]; a++) {
+      const e = adjEdge[a], dir = adjDir[a];
+      if (!allowed(e, dir, mode)) continue;
+      const m = dir > 0 ? eV[e] : eU[e];
+      if (done[m]) continue;
+      const c = g[n] + eLen[e] * w(e) * (penalty && penalty[e] ? 1 + 3 * penalty[e] : 1);
+      if (c < g[m]) { g[m] = c; d[m] = d[n] + eLen[e]; prev[m] = e; heap.push(c, m); }
+    }
+  }
+  return { from, mode, w, g, d, prev };
+}
+
+// Best way to reach snapped point `to` from a search tree.
+function arrival(tree, to) {
+  const { from, mode, w, g, d } = tree, e = to.e, L = eLen[e], we = w(e);
+  const opts = [];
+  if (allowed(e, 1, mode) && isFinite(g[eU[e]])) opts.push({ node: eU[e], cost: g[eU[e]] + to.along * we, dist: d[eU[e]] + to.along });
+  if (allowed(e, -1, mode) && isFinite(g[eV[e]])) opts.push({ node: eV[e], cost: g[eV[e]] + (L - to.along) * we, dist: d[eV[e]] + L - to.along });
+  if (from.e === e && allowed(e, to.along >= from.along ? 1 : -1, mode))
+    opts.push({ node: -1, cost: Math.abs(to.along - from.along) * we, dist: Math.abs(to.along - from.along) });
+  return opts.sort((a, b) => a.cost - b.cost)[0] || null;
+}
+
+// Turn a tree + destination into a route: coordinates, distance, metres per category, edges used.
+function routeTo(tree, to) {
+  const best = arrival(tree, to);
+  if (!best) return null;
+  const { from, prev } = tree;
+  const mix = new Float64Array(CATS.length), byName = new Map(), used = [];
+  const add = (e, m) => {
+    mix[eCat[e]] += m;
+    if (eName[e] >= 0) byName.set(eName[e], (byName.get(eName[e]) || 0) + m);
+  };
+  if (best.node === -1) {
+    add(to.e, best.dist);
+    return { coords: partial(to.e, from.along, to.along), dist: best.dist, cost: best.cost, mix, byName, used: [to.e] };
+  }
+  // Walk back up the tree to the node the route leaves the start edge from.
+  const chain = [];
+  let startNode = best.node;
+  while (prev[startNode] >= 0) {
+    const e = prev[startNode];
+    chain.push(e);
+    startNode = eV[e] === startNode ? eU[e] : eV[e];
+  }
+  chain.reverse();
+  // First, the part of the start edge from the point to the node the route leaves from.
+  let coords = partial(from.e, from.along, startNode === eU[from.e] ? 0 : eLen[from.e]);
+  add(from.e, startNode === eU[from.e] ? from.along : eLen[from.e] - from.along);
+  used.push(from.e);
+  let n = startNode;
+  for (const e of chain) {
+    const fwd = eU[e] === n;
+    const pts = [];
+    for (let i = vOff[e]; i < vOff[e + 1]; i++) pts.push([vLat[i], vLon[i]]);
+    if (!fwd) pts.reverse();
+    coords = coords.concat(pts.slice(1));
+    add(e, eLen[e]); used.push(e);
+    n = fwd ? eV[e] : eU[e];
+  }
+  const end = best.node === eU[to.e] ? 0 : eLen[to.e];
+  coords = coords.concat(partial(to.e, end, to.along).slice(1));
+  add(to.e, Math.abs(to.along - end)); used.push(to.e);
+  return { coords, dist: best.dist, cost: best.cost, mix, byName, used };
+}
+
+function joinRoutes(parts) {
+  const mix = new Float64Array(CATS.length), byName = new Map();
+  let coords = [], dist = 0, cost = 0;
+  for (const r of parts) {
+    coords = coords.length ? coords.concat(r.coords.slice(1)) : r.coords.slice();
+    dist += r.dist; cost += r.cost;
+    r.mix.forEach((m, i) => { mix[i] += m; });
+    for (const [k, m] of r.byName) byName.set(k, (byName.get(k) || 0) + m);
+  }
+  return { coords, dist, cost, mix, byName };
+}
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+let net = null, START = null;
+let startPt = null; // { lat, lon }
+let reachable = null; // nodes reachable on foot from the start
+const trees = new Map(); // `${mode}|${profile}` -> search tree from the start
+const mode = () => document.querySelector('input[name=mode]:checked').value;
+const via = () => document.querySelector('input[name=via]:checked').value;
+const distMode = () => (mode() === 'bike' ? 'bike' : 'foot');
+const distProfile = () => (via() === 'shortest' ? 'shortest' : mode() === 'bike' ? 'bike-quiet' : 'run');
+
+function tree(m, profile) {
+  const key = `${m}|${profile}`;
+  if (!trees.has(key)) {
+    const from = snap(startPt.lat, startPt.lon, m, 1500);
+    trees.set(key, from ? search(from, m, weightFn(profile)) : null);
+  }
+  return trees.get(key);
+}
+function resetTrees() {
+  trees.clear();
+  const t = tree('foot', 'shortest');
+  reachable = new Uint8Array(N);
+  if (t) for (let i = 0; i < N; i++) reachable[i] = isFinite(t.g[i]) ? 1 : 0;
+}
+
+const runPace = () => {
+  const [mm, ss] = ($(mode() === 'plan' ? 'pace2' : 'pace').value || '5:30').split(':').map(Number);
+  const s = (mm || 0) * 60 + (ss || 0);
+  return s > 120 && s < 1200 ? s : 330;
+};
+const bikeSpeed = () => Math.min(40, Math.max(5, Number($('speed').value) || 16));
+const timeFor = (m, how) => (how === 'bike' ? (m / 1000 / bikeSpeed()) * 3600 : (m / 1000) * runPace());
+
+// ---------------------------------------------------------------------------
+// Drawing the network on canvas tiles
+// ---------------------------------------------------------------------------
+const RUN_BANDS = [1, 2, 3, 5, 7, 10, 13, 16, 21];
+const BIKE_BANDS = [2, 4, 6, 8, 10, 13, 16, 20, 25];
+const BAND_COLORS = ['#fde725', '#b5de2b', '#6ece58', '#35b779', '#1f9e89', '#26828e', '#31688e', '#3e4989', '#482878', '#440154'];
+const bandOf = (kmv, bands) => { let i = 0; while (i < bands.length && kmv >= bands[i]) i++; return i; };
+
+const NetLayer = L.GridLayer.extend({
+  createTile(coords) {
+    const tile = document.createElement('canvas');
+    const size = this.getTileSize(), r = window.devicePixelRatio || 1;
+    tile.width = size.x * r; tile.height = size.y * r;
+    if (net) drawTile(tile.getContext('2d'), coords, size.x, r);
+    return tile;
+  },
+});
+const netLayer = new NetLayer({ pane: 'network', updateWhenZooming: false, keepBuffer: 1 }).addTo(map);
+
+function drawTile(ctx, coords, size, ratio) {
+  const z = coords.z, scale = 2 ** z * size;
+  ctx.scale(ratio, ratio);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const x0 = coords.x * size, y0 = coords.y * size;
+  const nw = map.unproject([x0 - 8, y0 - 8], z), se = map.unproject([x0 + size + 8, y0 + size + 8], z);
+  const seen = new Set();
+  const width = z <= 12 ? 1.2 : z <= 13 ? 1.8 : z <= 15 ? 2.6 : 4;
+  const m = mode();
+  const t = m === 'plan' ? null : tree(distMode(), distProfile());
+  const bands = m === 'bike' ? BIKE_BANDS : RUN_BANDS;
+  const only = $('highlight').checked;
+  const groups = new Map(); // style -> edges, so each colour is one path
+
+  for (let i = Math.floor(se.lat / GRID); i <= Math.floor(nw.lat / GRID); i++)
+    for (let j = Math.floor(nw.lng / GRID); j <= Math.floor(se.lng / GRID); j++)
+      for (const e of edgeGrid.get(gridKey(i, j)) || []) {
+        if (seen.has(e)) continue;
+        seen.add(e);
+        let style;
+        if (m === 'plan') {
+          if (!(eFlags[e] & FOOT)) continue;
+          const p = prefs[eCat[e]];
+          style = `${CATS[eCat[e]].color}|${p >= 4 ? 0.35 : 0.9}|${p >= 3 ? 0.6 : 1}`;
+        } else {
+          const usable = m === 'bike' ? eFlags[e] & (BIKE_FWD | BIKE_BACK) : eFlags[e] & FOOT;
+          if (!usable) continue;
+          const reach = n => (t && isFinite(t.g[n]) ? t.d[n] : Infinity);
+          const dist = Math.min(reach(eU[e]), reach(eV[e]));
+          const off = m === 'bike' ? !(eFlags[e] & CYCLE) : eCat[e] >= 4;
+          if (!isFinite(dist)) style = '#9e9e9e|0.35|0.6';
+          else if (only && off) style = '#9e9e9e|0.45|0.5';
+          else style = `${BAND_COLORS[bandOf((dist + eLen[e] / 2) / 1000, bands)]}|0.95|1`;
+        }
+        if (!groups.has(style)) groups.set(style, []);
+        groups.get(style).push(e);
+      }
+
+  for (const [style, list] of groups) {
+    const [color, alpha, wmul] = style.split('|');
+    ctx.strokeStyle = color; ctx.globalAlpha = Number(alpha); ctx.lineWidth = width * Number(wmul);
+    ctx.beginPath();
+    for (const e of list) {
+      for (let i = vOff[e]; i < vOff[e + 1]; i++) {
+        const px = vMx[i] * scale - x0, py = vMy[i] * scale - y0;
+        i === vOff[e] ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      }
+    }
+    ctx.stroke();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Panel: legend, preferences
+// ---------------------------------------------------------------------------
+function renderLegend() {
+  const m = mode();
+  if (m === 'plan') return;
+  const bands = m === 'bike' ? BIKE_BANDS : RUN_BANDS;
+  const how = m === 'bike' ? 'bike' : 'run';
+  const ex = m === 'bike' ? [5, 10, 20] : [5, 10, 21.1];
+  $('legend').innerHTML = `<div class="bar">${BAND_COLORS.map(c => `<div style="background:${c}"></div>`).join('')}</div>
+    <div class="ticks"><span>0</span>${bands.map(b => `<span>${b}</span>`).join('')}<span>km</span></div>
+    <div class="caption">${ex.map(k => `${k} km ≈ ${fmtMin(timeFor(k * 1000, how))}`).join(' · ')}${m === 'bike' ? ` at ${bikeSpeed()} km/h` : ` at ${$('pace').value}/km`}. Grey: not reachable.</div>`;
+}
+
+function renderPrefs() {
+  $('prefs').innerHTML = CATS.map((c, i) => `<span class="sw" style="background:${c.color}"></span><span>${c.label}</span>
+    <select data-cat="${i}" aria-label="${esc(c.label)}">${PREF_LABELS.map((l, k) => `<option value="${k}" ${prefs[i] === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`).join('');
+  $('prefs').querySelectorAll('select').forEach(s => s.addEventListener('change', () => {
+    prefs[Number(s.dataset.cat)] = Number(s.value);
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
+    prefsChanged();
+  }));
+}
+
+function prefsChanged() {
+  for (const k of [...trees.keys()]) if (k.endsWith('|run')) trees.delete(k);
+  netLayer.redraw();
+  if (mode() === 'plan') { loops = []; replan(); }
+  else if (lastClick) showDistance(lastClick);
+}
+
+function syncMode() {
+  const m = mode();
+  $('distance-ui').hidden = m === 'plan';
+  $('plan-ui').hidden = m !== 'plan';
+  $('nice-label').textContent = m === 'bike' ? 'Quieter route (cycle paths and quiet streets)' : 'Nicest route (your run preferences)';
+  $('highlight-label').textContent = m === 'bike' ? 'Only show cycle paths and lanes' : 'Only show off-road paths';
+  $('pace-wrap').hidden = m === 'bike';
+  $('speed-wrap').hidden = m !== 'bike';
+  routeLayer.clearLayers();
+  $('report').hidden = true;
+  wpLayer.clearLayers();
+  if (m === 'plan') { drawWaypoints(); replan(); }
+  renderLegend();
+  netLayer.redraw();
+}
+
+// ---------------------------------------------------------------------------
+// Start marker
+// ---------------------------------------------------------------------------
+const startMarker = L.marker([0, 0], {
+  draggable: true, zIndexOffset: 1000,
+  icon: L.divIcon({ className: '', html: '<div class="start-marker">6A</div>', iconSize: [30, 30], iconAnchor: [15, 15] }),
+});
+function setStart(lat, lon, isDefault) {
+  startPt = { lat, lon };
+  startMarker.setLatLng([lat, lon]);
+  $('start-label').textContent = isDefault ? `${START.name}, ${START.address}` : `Custom start (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+  $('reset-start').hidden = isDefault;
+  startMarker.getElement()?.querySelector('.start-marker')?.replaceChildren(isDefault ? '6A' : 'S');
+  resetTrees();
+  loops = [];
+  netLayer.redraw();
+  if (mode() === 'plan') replan();
+  else if (lastClick) showDistance(lastClick);
+}
+startMarker.on('dragend', () => { const p = startMarker.getLatLng(); setStart(p.lat, p.lng, false); });
+$('reset-start').addEventListener('click', () => setStart(START.lat, START.lon, true));
+
+// ---------------------------------------------------------------------------
+// Report panel helpers
+// ---------------------------------------------------------------------------
+const routeLayer = L.layerGroup().addTo(map);
+const report = $('report'), reportBody = $('report-body');
+$('report-close').addEventListener('click', () => { report.hidden = true; routeLayer.clearLayers(); lastClick = null; });
+
+function drawRoute(coords, color = '#111') {
+  L.polyline(coords, { pane: 'route', color: '#fff', weight: 9, opacity: 0.9, interactive: false }).addTo(routeLayer);
+  L.polyline(coords, { pane: 'route', color, weight: 5, opacity: 0.95, interactive: false }).addTo(routeLayer);
+}
+
+function mixBar(mix) {
+  const total = mix.reduce((a, b) => a + b, 0) || 1;
+  return `<div class="mix-bar">${CATS.map((c, i) => `<div style="background:${c.color};width:${(mix[i] / total) * 100}%"></div>`).join('')}</div>`;
+}
+function mixSection(r) {
+  const total = r.mix.reduce((a, b) => a + b, 0) || 1;
+  const rows = CATS.map((c, i) => [c, r.mix[i]]).filter(x => x[1] > 5)
+    .map(([c, m]) => `<li><span class="sw" style="background:${c.color}"></span>${c.label}<span class="d">${km(m)}</span><span class="d">${Math.round((m / total) * 100)}%</span></li>`).join('');
+  const named = [...r.byName].filter(x => x[1] > 300).sort((a, b) => b[1] - a[1]).slice(0, 6)
+    .map(([k, m]) => `${esc(names[k])} (${km(m)})`).join(', ');
+  return `${mixBar(r.mix)}<ul class="mix-list">${rows}</ul>${named ? `<p class="hint">Along: ${named}.</p>` : ''}`;
+}
+
+function gpx(coords, name) {
+  const pts = coords.map(([la, lo]) => `<trkpt lat="${la.toFixed(6)}" lon="${lo.toFixed(6)}"></trkpt>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Run and Ride Oxford" xmlns="http://www.topografix.com/GPX/1/1">
+<trk><name>${esc(name)}</name><trkseg>
+${pts}
+</trkseg></trk></gpx>`;
+}
+let gpxRoute = null;
+function gpxButton(r, name) {
+  gpxRoute = { coords: r.coords, name };
+  return `<p><button class="secondary" id="gpx">Download GPX</button> <span class="hint">for your watch or Strava</span></p>`;
+}
+document.addEventListener('click', e => {
+  if (e.target.id !== 'gpx' || !gpxRoute) return;
+  const blob = new Blob([gpx(gpxRoute.coords, gpxRoute.name)], { type: 'application/gpx+xml' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${gpxRoute.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.gpx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+async function placeName(lat, lon) {
+  try {
+    const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&lang=en`);
+    const p = (await res.json()).features[0]?.properties || {};
+    return [p.name || p.street, p.district || p.city].filter(Boolean).join(', ');
+  } catch { return ''; }
+}
+
+// ---------------------------------------------------------------------------
+// Distance modes: click for the route from the start
+// ---------------------------------------------------------------------------
+let lastClick = null, clickSeq = 0;
+async function showDistance(latlng) {
+  lastClick = latlng;
+  const seq = ++clickSeq;
+  const m = distMode(), profile = distProfile();
+  routeLayer.clearLayers();
+  report.hidden = false;
+  const to = snap(latlng.lat, latlng.lng, m, 400);
+  if (!to) { reportBody.innerHTML = `<h3>No ${m === 'bike' ? 'cycle route' : 'path'} nearby</h3><p class="hint">Click closer to a road or path.</p>`; return; }
+  const r = routeTo(tree(m, profile), to);
+  if (!r) { reportBody.innerHTML = '<h3>Not reachable</h3><p class="hint">This spot is not connected to the start on this network.</p>'; return; }
+  drawRoute(r.coords, m === 'bike' ? '#0b6e4f' : '#111');
+  L.circleMarker([to.lat, to.lon], { pane: 'route', radius: 7, color: '#fff', weight: 3, fillColor: '#111', fillOpacity: 1 }).addTo(routeLayer);
+
+  // The other mode, for comparison.
+  const other = m === 'bike' ? 'foot' : 'bike';
+  const otherTo = snap(latlng.lat, latlng.lng, other, 400);
+  const o = otherTo && routeTo(tree(other, 'shortest'), otherTo);
+  const straight = L.latLng(startPt.lat, startPt.lon).distanceTo([to.lat, to.lon]);
+  const how = m === 'bike' ? 'bike' : 'run';
+  const title = profile === 'shortest' ? 'Shortest' : m === 'bike' ? 'Quieter' : 'Nicest';
+  const body = `<div class="big">${km(r.dist)} <small>· ${fmtMin(timeFor(r.dist, how))} ${m === 'bike' ? `at ${bikeSpeed()} km/h` : `at ${$('pace').value}/km`}</small></div>
+    <p class="hint">${title} ${m === 'bike' ? 'cycling' : 'running'} route from ${$('reset-start').hidden ? 'Unit 6A' : 'the start'}.
+      ${o ? `${m === 'bike' ? 'On foot' : 'By bike'}: ${km(o.dist)}. ` : ''}Straight line: ${km(straight)}.</p>
+    <h4>What the route is on</h4>${mixSection(r)}${gpxButton(r, `${title} route from Oxford Ionics`)}`;
+  reportBody.innerHTML = `<h3>Selected spot</h3>${body}`;
+  const name = await placeName(to.lat, to.lon);
+  if (seq === clickSeq && name) reportBody.innerHTML = `<h3>To ${esc(name)}</h3>${body}`;
+}
+
+// ---------------------------------------------------------------------------
+// Run planner: waypoints and loop suggestions
+// ---------------------------------------------------------------------------
+let waypoints = []; // [{lat, lon}]
+let loops = [], loopIdx = -1;
+const wpLayer = L.layerGroup().addTo(map);
+
+function drawWaypoints() {
+  wpLayer.clearLayers();
+  if (mode() !== 'plan') return;
+  waypoints.forEach((p, i) => {
+    const mk = L.marker([p.lat, p.lon], {
+      draggable: true,
+      icon: L.divIcon({ className: '', html: `<div class="wp-marker">${i + 1}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }),
+    }).addTo(wpLayer);
+    mk.on('dragend', () => { const ll = mk.getLatLng(); waypoints[i] = { lat: ll.lat, lon: ll.lng }; loopIdx = -1; replan(); });
+    mk.on('click', () => { waypoints.splice(i, 1); loopIdx = -1; drawWaypoints(); replan(); });
+  });
+}
+
+function planRoute(points, closeLoop, penalise = true) {
+  const w = weightFn('run');
+  const stops = [startPt, ...points, ...(closeLoop ? [startPt] : [])];
+  const snaps = stops.map((p, i) => (i === 0 || (closeLoop && i === stops.length - 1)
+    ? tree('foot', 'run')?.from : snap(p.lat, p.lon, 'plan', 600)));
+  if (snaps.some(s => !s)) return null;
+  const penalty = penalise ? new Uint8Array(E) : null;
+  const parts = [];
+  for (let i = 0; i < snaps.length - 1; i++) {
+    const to = snaps[i + 1];
+    const t = i === 0 ? tree('foot', 'run') : search(snaps[i], 'foot', w, { targets: [eU[to.e], eV[to.e]], penalty });
+    const r = routeTo(t, to);
+    if (!r) return null;
+    if (penalty) for (const e of r.used) penalty[e] = Math.min(3, penalty[e] + 1);
+    parts.push(r);
+  }
+  const route = joinRoutes(parts);
+  // Distance run twice (out-and-back sections), for scoring loops.
+  const count = new Map();
+  for (const r of parts) for (const e of new Set(r.used)) count.set(e, (count.get(e) || 0) + 1);
+  route.repeat = [...count].reduce((s, [e, n]) => s + (n > 1 ? eLen[e] * (n - 1) : 0), 0);
+  route.snaps = snaps;
+  return route;
+}
+
+function renderPlan(route, title) {
+  if (!route) {
+    reportBody.innerHTML = `<h3>${esc(title)}</h3><p class="hint">Couldn't route between these points. Try moving the waypoints onto a path.</p>`;
+    return;
+  }
+  drawRoute(route.coords, '#111');
+  const avg = route.cost / route.dist;
+  const nice = Math.max(0, Math.min(100, Math.round(100 * (1 - (avg - 1) / 2.5))));
+  reportBody.innerHTML = `<h3>${esc(title)}</h3>
+    <div class="big">${km(route.dist)} <small>· ${fmtMin(timeFor(route.dist, 'run'))} at ${$('pace2').value}/km</small></div>
+    <p class="hint">Niceness score <b>${nice}/100</b> on your preferences${route.repeat > 200 ? ` · ${km(route.repeat)} run twice` : ''}.</p>
+    ${loops.length ? `<h4>Suggested loops</h4><div class="loops">${loops.map((l, i) => `<button class="loop ${i === loopIdx ? 'on' : ''}" data-loop="${i}">
+      <b>${km(l.dist)}</b> heading ${l.heading} · score ${l.nice}/100${mixBar(l.mix)}</button>`).join('')}</div>
+      <p class="hint">Drag the numbered points to reshape the selected loop.</p>` : ''}
+    <h4>What the route is on</h4>${mixSection(route)}${gpxButton(route, title)}`;
+  reportBody.querySelectorAll('[data-loop]').forEach(b => b.addEventListener('click', () => selectLoop(Number(b.dataset.loop))));
+}
+
+function replan() {
+  routeLayer.clearLayers();
+  if (mode() !== 'plan' || !net) return;
+  if (!waypoints.length) {
+    report.hidden = true;
+    return;
+  }
+  report.hidden = false;
+  const route = planRoute(waypoints, $('return').checked);
+  const title = loopIdx >= 0 ? `Loop ${loopIdx + 1}` : $('return').checked ? 'Your loop' : 'Your route';
+  renderPlan(route, title);
+}
+
+const HEADINGS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const offset = (p, bearingDeg, m) => {
+  const b = (bearingDeg * Math.PI) / 180;
+  return { lat: p.lat + (m * Math.cos(b)) / KY, lon: p.lon + (m * Math.sin(b)) / KX };
+};
+
+async function findLoops() {
+  const target = Math.min(42, Math.max(2, Number($('loop-km').value) || 10)) * 1000;
+  const btn = $('find-loops');
+  btn.disabled = true;
+  const w = weightFn('run');
+  const extra = e => 150 * (w(e) - 1);
+  const found = [];
+  for (let k = 0; k < 12; k++) {
+    setStatus(`Trying loops… ${Math.round((k / 12) * 100)}%`);
+    await tick();
+    const bearing = k * 30;
+    let r = target / 3.9, best = null;
+    for (let iter = 0; iter < 3; iter++) {
+      const p1 = offset(startPt, bearing - 30, r), p2 = offset(startPt, bearing + 30, r);
+      const s1 = snap(p1.lat, p1.lon, 'plan', Math.max(300, r / 3), extra), s2 = snap(p2.lat, p2.lon, 'plan', Math.max(300, r / 3), extra);
+      if (!s1 || !s2) break;
+      const route = planRoute([{ lat: s1.lat, lon: s1.lon }, { lat: s2.lat, lon: s2.lon }], true);
+      if (!route) break;
+      if (!best || Math.abs(route.dist - target) < Math.abs(best.dist - target))
+        best = Object.assign(route, { points: [{ lat: s1.lat, lon: s1.lon }, { lat: s2.lat, lon: s2.lon }] });
+      if (Math.abs(route.dist - target) / target < 0.06) break;
+      r *= target / route.dist;
+    }
+    if (!best || Math.abs(best.dist - target) / target > 0.2) continue;
+    best.heading = HEADINGS[Math.round(bearing / 45) % 8];
+    best.score = best.cost / best.dist + (1.5 * best.repeat) / best.dist + Math.abs(best.dist - target) / target;
+    best.nice = Math.max(0, Math.min(100, Math.round(100 * (1 - (best.cost / best.dist - 1) / 2.5))));
+    found.push(best);
+  }
+  setStatus('');
+  btn.disabled = false;
+  // Keep the best few that are genuinely different routes.
+  found.sort((a, b) => a.score - b.score);
+  const keyOf = r => new Set(r.coords.filter((_, i) => i % 5 === 0).map(([la, lo]) => `${Math.round(la * 500)},${Math.round(lo * 300)}`));
+  loops = [];
+  for (const r of found) {
+    const cells = keyOf(r);
+    if (loops.some(l => [...cells].filter(c => l.cells.has(c)).length / cells.size > 0.6)) continue;
+    r.cells = cells;
+    loops.push(r);
+    if (loops.length === 4) break;
+  }
+  if (!loops.length) {
+    report.hidden = false;
+    reportBody.innerHTML = '<h3>No loops found</h3><p class="hint">Try a different distance, or move the start onto the path network.</p>';
+    return;
+  }
+  selectLoop(0);
+}
+
+function selectLoop(i) {
+  loopIdx = i;
+  waypoints = loops[i].points.slice();
+  $('return').checked = true;
+  drawWaypoints();
+  replan();
+  map.fitBounds(L.latLngBounds(loops[i].coords), { padding: [40, 40] });
+}
+
+$('find-loops').addEventListener('click', findLoops);
+$('undo').addEventListener('click', () => { waypoints.pop(); loopIdx = -1; drawWaypoints(); replan(); });
+$('clear').addEventListener('click', () => { waypoints = []; loops = []; loopIdx = -1; drawWaypoints(); replan(); });
+$('return').addEventListener('change', replan);
+$('dark').addEventListener('change', prefsChanged);
+$('pace2').addEventListener('change', replan);
+$('pace').addEventListener('change', () => { renderLegend(); if (lastClick) showDistance(lastClick); });
+$('speed').addEventListener('change', () => { renderLegend(); if (lastClick) showDistance(lastClick); });
+$('highlight').addEventListener('change', () => netLayer.redraw());
+document.querySelectorAll('input[name=via]').forEach(el => el.addEventListener('change', () => { netLayer.redraw(); if (lastClick) showDistance(lastClick); }));
+document.querySelectorAll('input[name=mode]').forEach(el => el.addEventListener('change', () => { lastClick = null; syncMode(); }));
+
+map.on('click', e => {
+  if (!net) return;
+  if (mode() === 'plan') {
+    waypoints.push({ lat: e.latlng.lat, lon: e.latlng.lng });
+    loopIdx = -1;
+    drawWaypoints();
+    replan();
+  } else {
+    showDistance(e.latlng);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
+async function geocode(q) {
+  if (POSTCODE.test(q)) {
+    const res = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(q)}`);
+    if (res.status === 404) return null;
+    const { result } = await res.json();
+    return { lat: result.latitude, lng: result.longitude, label: `${result.postcode}, ${result.admin_district}` };
+  }
+  const params = new URLSearchParams({ q, limit: 1, lang: 'en', lat: 51.78, lon: -1.28 });
+  const [hit] = (await (await fetch(`https://photon.komoot.io/api/?${params}`)).json()).features;
+  if (!hit) return null;
+  const p = hit.properties;
+  const label = [p.name, [p.housenumber, p.street].filter(Boolean).join(' '), p.city, p.postcode].filter(Boolean).join(', ');
+  return { lat: hit.geometry.coordinates[1], lng: hit.geometry.coordinates[0], label };
+}
+$('search').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('q').value.trim(), msg = $('search-msg');
+  if (!q) return;
+  msg.textContent = 'Searching…';
+  try {
+    const hit = await geocode(q);
+    if (!hit) { msg.textContent = 'No match found.'; return; }
+    msg.innerHTML = `${esc(hit.label)} · <a href="#" id="as-start">start from here</a>`;
+    $('as-start').addEventListener('click', ev => { ev.preventDefault(); setStart(hit.lat, hit.lng, false); });
+    const ll = L.latLng(hit.lat, hit.lng);
+    map.setView(ll, 15);
+    map.fire('click', { latlng: ll });
+  } catch (err) {
+    msg.textContent = `Search failed: ${err.message}`;
+  }
+});
+
+const panel = $('panel');
+$('collapse').addEventListener('click', () => {
+  panel.classList.toggle('collapsed');
+  $('collapse').textContent = panel.classList.contains('collapsed') ? '▴' : '▾';
+});
+
+// ---------------------------------------------------------------------------
+// Load
+// ---------------------------------------------------------------------------
+(async () => {
+  setStatus('Loading the path network…');
+  try {
+    const res = await fetch('data/network.json');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    net = await res.json();
+  } catch (err) {
+    setStatus(`Couldn't load data/network.json (${err.message}). Run fetch_routes_data.py and serve over http(s).`);
+    return;
+  }
+  setStatus('Working out distances…');
+  await tick();
+  decode(net);
+  START = net.start;
+  startMarker.addTo(map);
+  renderPrefs();
+  setStart(START.lat, START.lon, true);
+  setStatus('');
+  syncMode();
+})();
+</script>
+</body>
+</html>
