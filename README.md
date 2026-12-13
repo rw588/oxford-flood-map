@@ -41,7 +41,7 @@ A third tab, [`routes.html`](routes.html) ([live](https://rw588.github.io/oxford
   - minor roads
   - main roads, and the pavements beside them
 
-  You can also colour streets by how much of that run is off-road, or by how much longer it is than the direct way. Choose how far out of your way you'll go for a nicer run, then click any street to see the run home next to the direct route. **Longer run home** finds nice routes of a distance you choose, such as 12 km home via Port Meadow.
+  You can also colour streets by how much of that run is off-road, or by how much longer it is than the direct way. The map starts as a smooth colour map for an overview of whole areas; switch to **Coloured streets** for street-by-street detail. Choose how far out of your way you'll go for a nicer run, then click any street to see the run home next to the direct route. **Longer run home** finds nice routes of a distance you choose, such as 12 km home via Port Meadow.
 - **Cycle home.** The same map for cycling. You can take the quieter or the shortest route, and cycling is only counted where it's allowed.
 - **Plan a run.** Suggests loops from work of the distance you ask for, or routes through waypoints you click, finishing at work or at your last point.
 
