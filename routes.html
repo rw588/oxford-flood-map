@@ -110,49 +110,67 @@
 <div class="panel" id="panel">
   <nav class="tabs"><a href="./">Flood risk</a><a href="neighbourhood.html">Neighbourhood</a><a href="routes.html" aria-current="page">Run &amp; ride</a></nav>
   <button class="collapse-btn" id="collapse" aria-label="Toggle panel">▾</button>
-  <h1>Run &amp; ride from Oxford Ionics</h1>
-  <p class="sub">Distances along real paths from Unit 6A, Oxford Technology Park, Kidlington. Drag the
-    <b style="color:var(--accent)">start</b> marker to measure from somewhere else.</p>
+  <h1>A nice run home from Oxford Ionics</h1>
+  <p class="sub">Where could you live and run home from work (Unit 6A, Oxford Technology Park) through fields,
+    towpaths and trails instead of along roads? Click any street to see the run home.</p>
   <div class="body">
     <div class="modes" role="radiogroup">
-      <label><input type="radio" name="mode" value="run" checked> Running</label>
-      <label><input type="radio" name="mode" value="bike"> Cycling</label>
+      <label><input type="radio" name="mode" value="run" checked> Run home</label>
+      <label><input type="radio" name="mode" value="bike"> Cycle home</label>
       <label><input type="radio" name="mode" value="plan"> Plan a run</label>
     </div>
 
-    <!-- Distance modes -->
-    <section id="distance-ui">
-      <h2>Distance along the network</h2>
-      <label><input type="radio" name="via" value="shortest" checked> Shortest route</label>
-      <label><input type="radio" name="via" value="nice"> <span id="nice-label">Nicest route (your run preferences)</span></label>
-      <label><input type="checkbox" id="highlight"> <span id="highlight-label">Only show off-road paths</span></label>
-      <div class="legend" id="legend"></div>
-      <div class="row hint" id="pace-row">
-        <span id="pace-wrap">Running pace <input type="text" id="pace" value="5:30" aria-label="Running pace, minutes per km"> min/km</span>
-        <span id="speed-wrap" hidden>Cycling speed <input type="number" id="speed" value="16" min="5" max="40" aria-label="Cycling speed, km/h"> km/h</span>
-      </div>
-      <p class="hint">Click anywhere for the route there and how far it is.</p>
+    <!-- Run home -->
+    <section id="run-ui">
+      <h2>Colour streets by</h2>
+      <label><input type="radio" name="colour" value="dist" checked> Length of the nice run home</label>
+      <label><input type="radio" name="colour" value="offroad"> How much of it is off-road</label>
+      <label><input type="radio" name="colour" value="extra"> How much longer than the direct way</label>
+    </section>
+
+    <!-- Cycle home -->
+    <section id="bike-ui" hidden>
+      <h2>Route by</h2>
+      <label><input type="radio" name="via" value="nice" checked> Quieter route (cycle paths and quiet streets)</label>
+      <label><input type="radio" name="via" value="shortest"> Shortest route</label>
+      <label><input type="checkbox" id="highlight"> Only show cycle paths and lanes</label>
+    </section>
+
+    <div class="legend" id="legend"></div>
+    <div class="row hint" id="pace-row">
+      <span id="pace-wrap">Pace <input type="text" id="pace" value="5:30" aria-label="Running pace, minutes per km"> min/km</span>
+      <span id="speed-wrap" hidden>Speed <input type="number" id="speed" value="16" min="5" max="40" aria-label="Cycling speed, km/h"> km/h</span>
+    </div>
+
+    <!-- Run preferences: used by Run home and Plan a run -->
+    <section id="prefs-ui">
+      <h2>What do you like running on?</h2>
+      <div class="prefs" id="prefs"></div>
+      <label class="row" style="margin-top:6px">How far out of your way for a nicer run?
+        <select id="detour" aria-label="How far out of your way">
+          <option value="0.5">A little</option>
+          <option value="1" selected>Some</option>
+          <option value="2.5">A lot</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="dark"> After dark: prefer lit paths</label>
     </section>
 
     <!-- Run planner -->
     <section id="plan-ui" hidden>
-      <h2>What do you like running on?</h2>
-      <div class="prefs" id="prefs"></div>
-      <label style="margin-top:6px"><input type="checkbox" id="dark"> After dark: prefer lit paths</label>
-
-      <h2>Suggest a loop</h2>
+      <h2>Suggest a loop from the start</h2>
       <div class="row">
         <input type="number" id="loop-km" value="10" min="2" max="42" step="0.5" aria-label="Loop distance in km"> km
         <button class="primary" id="find-loops">Find loops</button>
       </div>
       <h2>Or draw your own</h2>
-      <p class="hint" style="margin:0 0 4px">Click the map to add waypoints. Drag them to adjust; click one to remove it.</p>
+      <p class="hint" style="margin:0 0 4px">Click the map to add waypoints. Drag them to adjust; click one to remove it.
+        Untick the box below and the last waypoint becomes the finish, e.g. home.</p>
       <label><input type="checkbox" id="return" checked> Finish back at the start</label>
       <div class="row">
         <button class="secondary" id="undo">Undo</button>
         <button class="secondary" id="clear">Clear</button>
       </div>
-      <div class="row hint">Pace <input type="text" id="pace2" value="5:30" aria-label="Running pace, minutes per km"> min/km</div>
     </section>
 
     <h2>Start</h2>
@@ -396,6 +414,9 @@ class Heap {
   }
 }
 
+// Towpaths, parks/fields and trails count as off-road.
+const isOffroad = e => eCat[e] <= 2;
+
 // Cost per metre of each edge for a routing profile.
 function weightFn(profile) {
   if (profile === 'shortest') return () => 1;
@@ -403,20 +424,24 @@ function weightFn(profile) {
     const base = [1.3, 1.4, 1.5, 1.3, 1.15, 1.8, 4];
     return e => (eFlags[e] & CYCLE ? (eCat[e] === 6 ? 1.3 : 1) : base[eCat[e]]) * (eFlags[e] & UNPAVED ? 1.3 : 1);
   }
-  const mult = prefs.map(p => PREF_MULT[p]);
+  // "How far out of your way" scales how strongly the preferences pull the route.
+  const k = Number($('detour').value) || 1;
+  const mult = prefs.map(p => 1 + (PREF_MULT[p] - 1) * k);
   const dark = $('dark').checked;
   return e => mult[eCat[e]] * (dark && !(eFlags[e] & LIT) ? 2.5 : 1);
 }
 
 // Dijkstra from a snapped point. Stops early once every node in `targets` is settled.
 function search(from, mode, w, { targets = null, penalty = null } = {}) {
-  const g = new Float64Array(N).fill(Infinity), d = new Float64Array(N), prev = new Int32Array(N).fill(-1);
+  const g = new Float64Array(N).fill(Infinity), d = new Float64Array(N), off = new Float64Array(N), prev = new Int32Array(N).fill(-1);
   const done = new Uint8Array(N), heap = new Heap();
-  const e0 = from.e, L = eLen[e0], w0 = w(e0);
-  if (allowed(e0, -1, mode)) { g[eU[e0]] = from.along * w0; d[eU[e0]] = from.along; heap.push(g[eU[e0]], eU[e0]); }
+  const e0 = from.e, L = eLen[e0], w0 = w(e0), offroad0 = isOffroad(e0);
+  if (allowed(e0, -1, mode)) {
+    g[eU[e0]] = from.along * w0; d[eU[e0]] = from.along; off[eU[e0]] = offroad0 ? from.along : 0; heap.push(g[eU[e0]], eU[e0]);
+  }
   if (allowed(e0, 1, mode)) {
     const c = (L - from.along) * w0;
-    if (c < g[eV[e0]]) { g[eV[e0]] = c; d[eV[e0]] = L - from.along; heap.push(c, eV[e0]); }
+    if (c < g[eV[e0]]) { g[eV[e0]] = c; d[eV[e0]] = L - from.along; off[eV[e0]] = offroad0 ? L - from.along : 0; heap.push(c, eV[e0]); }
   }
   let left = targets ? targets.length : -1;
   while (heap.size) {
@@ -430,10 +455,10 @@ function search(from, mode, w, { targets = null, penalty = null } = {}) {
       const m = dir > 0 ? eV[e] : eU[e];
       if (done[m]) continue;
       const c = g[n] + eLen[e] * w(e) * (penalty && penalty[e] ? 1 + 3 * penalty[e] : 1);
-      if (c < g[m]) { g[m] = c; d[m] = d[n] + eLen[e]; prev[m] = e; heap.push(c, m); }
+      if (c < g[m]) { g[m] = c; d[m] = d[n] + eLen[e]; off[m] = off[n] + (isOffroad(e) ? eLen[e] : 0); prev[m] = e; heap.push(c, m); }
     }
   }
-  return { from, mode, w, g, d, prev };
+  return { from, mode, w, g, d, off, prev };
 }
 
 // Best way to reach snapped point `to` from a search tree.
@@ -512,7 +537,8 @@ const trees = new Map(); // `${mode}|${profile}` -> search tree from the start
 const mode = () => document.querySelector('input[name=mode]:checked').value;
 const via = () => document.querySelector('input[name=via]:checked').value;
 const distMode = () => (mode() === 'bike' ? 'bike' : 'foot');
-const distProfile = () => (via() === 'shortest' ? 'shortest' : mode() === 'bike' ? 'bike-quiet' : 'run');
+const colourBy = () => document.querySelector('input[name=colour]:checked').value;
+const distProfile = () => (mode() !== 'bike' ? 'run' : via() === 'shortest' ? 'shortest' : 'bike-quiet');
 
 function tree(m, profile) {
   const key = `${m}|${profile}`;
@@ -530,7 +556,7 @@ function resetTrees() {
 }
 
 const runPace = () => {
-  const [mm, ss] = ($(mode() === 'plan' ? 'pace2' : 'pace').value || '5:30').split(':').map(Number);
+  const [mm, ss] = ($('pace').value || '5:30').split(':').map(Number);
   const s = (mm || 0) * 60 + (ss || 0);
   return s > 120 && s < 1200 ? s : 330;
 };
@@ -566,8 +592,10 @@ function drawTile(ctx, coords, size, ratio) {
   const width = z <= 12 ? 1.2 : z <= 13 ? 1.8 : z <= 15 ? 2.6 : 4;
   const m = mode();
   const t = m === 'plan' ? null : tree(distMode(), distProfile());
+  const ts = m === 'run' && colourBy() === 'extra' ? tree('foot', 'shortest') : null;
   const bands = m === 'bike' ? BIKE_BANDS : RUN_BANDS;
-  const only = $('highlight').checked;
+  const only = m === 'bike' && $('highlight').checked;
+  const scheme = m === 'run' ? COLOUR_SCHEMES[colourBy()] : null;
   const groups = new Map(); // style -> edges, so each colour is one path
 
   for (let i = Math.floor(se.lat / GRID); i <= Math.floor(nw.lat / GRID); i++)
@@ -584,11 +612,14 @@ function drawTile(ctx, coords, size, ratio) {
           const usable = m === 'bike' ? eFlags[e] & (BIKE_FWD | BIKE_BACK) : eFlags[e] & FOOT;
           if (!usable) continue;
           const reach = n => (t && isFinite(t.g[n]) ? t.d[n] : Infinity);
-          const dist = Math.min(reach(eU[e]), reach(eV[e]));
-          const off = m === 'bike' ? !(eFlags[e] & CYCLE) : eCat[e] >= 4;
+          const n = reach(eU[e]) <= reach(eV[e]) ? eU[e] : eV[e]; // the end the route arrives at first
+          const dist = reach(n);
           if (!isFinite(dist)) style = '#9e9e9e|0.35|0.6';
-          else if (only && off) style = '#9e9e9e|0.45|0.5';
-          else style = `${BAND_COLORS[bandOf((dist + eLen[e] / 2) / 1000, bands)]}|0.95|1`;
+          else if (only && !(eFlags[e] & CYCLE)) style = '#9e9e9e|0.45|0.5';
+          else if (scheme && scheme.value) {
+            const v = scheme.value(t, ts, n);
+            style = v == null ? '#9e9e9e|0.45|0.6' : `${scheme.colors[bandOf(v, scheme.bins)]}|0.95|1`;
+          } else style = `${BAND_COLORS[bandOf((dist + eLen[e] / 2) / 1000, bands)]}|0.95|1`;
         }
         if (!groups.has(style)) groups.set(style, []);
         groups.get(style).push(e);
@@ -608,18 +639,44 @@ function drawTile(ctx, coords, size, ratio) {
   }
 }
 
+// Run home colour schemes. `value` is worked out at the node a street is first reached from.
+const COLOUR_SCHEMES = {
+  dist: {},
+  offroad: {
+    bins: [0.2, 0.4, 0.6, 0.8],
+    colors: ['#d7301f', '#fc8d59', '#fee08b', '#91cf60', '#1a9850'],
+    value: (t, ts, n) => (t.d[n] > 300 ? t.off[n] / t.d[n] : null),
+    ticks: ['0%', '20%', '40%', '60%', '80%', '100%'],
+    caption: 'share of the nice run home on towpaths, fields and trails',
+  },
+  extra: {
+    bins: [0.05, 0.15, 0.3, 0.5],
+    colors: ['#f2f0f7', '#cbc9e2', '#9e9ac8', '#756bb1', '#54278f'],
+    value: (t, ts, n) => (t.d[n] > 300 && ts && ts.d[n] > 0 ? t.d[n] / ts.d[n] - 1 : null),
+    ticks: ['+0%', '5%', '15%', '30%', '50%', 'more'],
+    caption: 'how much longer the nice run is than the shortest way',
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Panel: legend, preferences
 // ---------------------------------------------------------------------------
 function renderLegend() {
   const m = mode();
-  if (m === 'plan') return;
+  if (m === 'plan') { $('legend').innerHTML = ''; return; }
+  const scheme = m === 'run' ? COLOUR_SCHEMES[colourBy()] : null;
+  if (scheme?.value) {
+    $('legend').innerHTML = `<div class="bar">${scheme.colors.map(c => `<div style="background:${c}"></div>`).join('')}</div>
+      <div class="ticks">${scheme.ticks.map(x => `<span>${x}</span>`).join('')}</div>
+      <div class="caption">${scheme.caption}. Grey: not reachable, or too close to tell.</div>`;
+    return;
+  }
   const bands = m === 'bike' ? BIKE_BANDS : RUN_BANDS;
   const how = m === 'bike' ? 'bike' : 'run';
   const ex = m === 'bike' ? [5, 10, 20] : [5, 10, 21.1];
   $('legend').innerHTML = `<div class="bar">${BAND_COLORS.map(c => `<div style="background:${c}"></div>`).join('')}</div>
     <div class="ticks"><span>0</span>${bands.map(b => `<span>${b}</span>`).join('')}<span>km</span></div>
-    <div class="caption">${ex.map(k => `${k} km ≈ ${fmtMin(timeFor(k * 1000, how))}`).join(' · ')}${m === 'bike' ? ` at ${bikeSpeed()} km/h` : ` at ${$('pace').value}/km`}. Grey: not reachable.</div>`;
+    <div class="caption">${m === 'run' ? 'length of the nice run home. ' : ''}${ex.map(k => `${k} km ≈ ${fmtMin(timeFor(k * 1000, how))}`).join(' · ')}${m === 'bike' ? ` at ${bikeSpeed()} km/h` : ` at ${$('pace').value}/km`}. Grey: not reachable.</div>`;
 }
 
 function renderPrefs() {
@@ -637,14 +694,15 @@ function prefsChanged() {
   netLayer.redraw();
   if (mode() === 'plan') { loops = []; replan(); }
   else if (lastClick) showDistance(lastClick);
+  renderLegend();
 }
 
 function syncMode() {
   const m = mode();
-  $('distance-ui').hidden = m === 'plan';
+  $('run-ui').hidden = m !== 'run';
+  $('bike-ui').hidden = m !== 'bike';
   $('plan-ui').hidden = m !== 'plan';
-  $('nice-label').textContent = m === 'bike' ? 'Quieter route (cycle paths and quiet streets)' : 'Nicest route (your run preferences)';
-  $('highlight-label').textContent = m === 'bike' ? 'Only show cycle paths and lanes' : 'Only show off-road paths';
+  $('prefs-ui').hidden = m === 'bike';
   $('pace-wrap').hidden = m === 'bike';
   $('speed-wrap').hidden = m !== 'bike';
   routeLayer.clearLayers();
@@ -733,41 +791,110 @@ async function placeName(lat, lon) {
   } catch { return ''; }
 }
 
+// Scores for summarising a route on the user's own preferences.
+const PREF_SCORE = [100, 75, 50, 25, 0];
+const total = mix => mix.reduce((x, y) => x + y, 0) || 1;
+const niceScore = mix => Math.round(mix.reduce((acc, m, i) => acc + m * PREF_SCORE[prefs[i]], 0) / total(mix));
+const offroadShare = mix => (mix[0] + mix[1] + mix[2]) / total(mix);
+const pctStr = x => `${Math.round(x * 100)}%`;
+const fromLabel = () => ($('reset-start').hidden ? 'Unit 6A' : 'the start');
+
 // ---------------------------------------------------------------------------
-// Distance modes: click for the route from the start
+// Click: the run (or ride) home to that spot
 // ---------------------------------------------------------------------------
 let lastClick = null, clickSeq = 0;
+let home = null; // { to, name, nice, shortest, options, sel, target }
+
 async function showDistance(latlng) {
   lastClick = latlng;
   const seq = ++clickSeq;
-  const m = distMode(), profile = distProfile();
+  const m = distMode();
   routeLayer.clearLayers();
   report.hidden = false;
   const to = snap(latlng.lat, latlng.lng, m, 400);
   if (!to) { reportBody.innerHTML = `<h3>No ${m === 'bike' ? 'cycle route' : 'path'} nearby</h3><p class="hint">Click closer to a road or path.</p>`; return; }
-  const r = routeTo(tree(m, profile), to);
+  const r = routeTo(tree(m, distProfile()), to);
   if (!r) { reportBody.innerHTML = '<h3>Not reachable</h3><p class="hint">This spot is not connected to the start on this network.</p>'; return; }
-  drawRoute(r.coords, m === 'bike' ? '#0b6e4f' : '#111');
-  L.circleMarker([to.lat, to.lon], { pane: 'route', radius: 7, color: '#fff', weight: 3, fillColor: '#111', fillOpacity: 1 }).addTo(routeLayer);
 
-  // The other mode, for comparison.
-  const other = m === 'bike' ? 'foot' : 'bike';
-  const otherTo = snap(latlng.lat, latlng.lng, other, 400);
-  const o = otherTo && routeTo(tree(other, 'shortest'), otherTo);
-  const straight = L.latLng(startPt.lat, startPt.lon).distanceTo([to.lat, to.lon]);
-  const how = m === 'bike' ? 'bike' : 'run';
-  const title = profile === 'shortest' ? 'Shortest' : m === 'bike' ? 'Quieter' : 'Nicest';
-  const body = `<div class="big">${km(r.dist)} <small>· ${fmtMin(timeFor(r.dist, how))} ${m === 'bike' ? `at ${bikeSpeed()} km/h` : `at ${$('pace').value}/km`}</small></div>
-    <p class="hint">${title} ${m === 'bike' ? 'cycling' : 'running'} route from ${$('reset-start').hidden ? 'Unit 6A' : 'the start'}.
-      ${o ? `${m === 'bike' ? 'On foot' : 'By bike'}: ${km(o.dist)}. ` : ''}Straight line: ${km(straight)}.</p>
-    <h4>What the route is on</h4>${mixSection(r)}${gpxButton(r, `${title} route from Oxford Ionics`)}`;
-  reportBody.innerHTML = `<h3>Selected spot</h3>${body}`;
+  if (m === 'foot') {
+    home = { to, name: '', nice: r, shortest: routeTo(tree('foot', 'shortest'), to), options: [], sel: -1, target: null };
+    renderHome();
+    const name = await placeName(to.lat, to.lon);
+    if (seq === clickSeq && name && home?.to === to) { home.name = name; renderHome(); }
+    return;
+  }
+
+  // Cycling
+  drawRoute(r.coords, '#0b6e4f');
+  homeDot(to);
+  const walk = routeTo(tree('foot', 'run'), snap(latlng.lat, latlng.lng, 'foot', 400) || to);
+  const title = distProfile() === 'shortest' ? 'Shortest' : 'Quieter';
+  const body = `<div class="big">${km(r.dist)} <small>· ${fmtMin(timeFor(r.dist, 'bike'))} at ${bikeSpeed()} km/h</small></div>
+    <p class="hint">${title} cycling route from ${fromLabel()}.${walk ? ` The nice run home is ${km(walk.dist)}.` : ''}</p>
+    <h4>What the route is on</h4>${mixSection(r)}${gpxButton(r, `${title} ride home`)}`;
+  reportBody.innerHTML = `<h3>Ride home</h3>${body}`;
   const name = await placeName(to.lat, to.lon);
-  if (seq === clickSeq && name) reportBody.innerHTML = `<h3>To ${esc(name)}</h3>${body}`;
+  if (seq === clickSeq && name) reportBody.innerHTML = `<h3>Ride home to ${esc(name)}</h3>${body}`;
+}
+
+function homeDot(to) {
+  L.circleMarker([to.lat, to.lon], { pane: 'route', radius: 7, color: '#fff', weight: 3, fillColor: '#111', fillOpacity: 1 }).addTo(routeLayer);
+}
+
+function renderHome() {
+  const h = home, r = h.sel >= 0 ? h.options[h.sel] : h.nice, s = h.shortest;
+  routeLayer.clearLayers();
+  if (s) L.polyline(s.coords, { pane: 'route', color: '#444', weight: 3, opacity: 0.8, dashArray: '4 7', interactive: false }).addTo(routeLayer);
+  drawRoute(r.coords, '#111');
+  homeDot(h.to);
+  const extra = s ? r.dist - s.dist : 0;
+  const target = h.target ?? Math.max(5, Math.ceil((h.nice.dist / 1000) * 1.4));
+  reportBody.innerHTML = `<h3>Run home${h.name ? ` to ${esc(h.name)}` : ''}</h3>
+    <div class="big">${km(r.dist)} <small>· ${fmtMin(timeFor(r.dist, 'run'))} at ${esc($('pace').value)}/km</small></div>
+    <p class="hint"><b>${pctStr(offroadShare(r.mix))} off-road</b> · niceness ${niceScore(r.mix)}/100 on your preferences${r.repeat > 200 ? ` · ${km(r.repeat)} run twice` : ''}.<br>
+      ${s ? `The direct way (dashed) is ${km(s.dist)} and ${pctStr(offroadShare(s.mix))} off-road${extra > 50 ? `, so this is ${km(extra)} longer` : ''}.` : ''}</p>
+    <h4>Want a longer run home?</h4>
+    <div class="row"><input type="number" id="home-km" value="${target}" min="2" max="42" step="0.5" aria-label="Run home distance in km"> km
+      <button class="primary" id="find-longer">Find nice routes</button></div>
+    ${h.options.length ? `<div class="loops">
+      <button class="loop ${h.sel < 0 ? 'on' : ''}" data-opt="-1"><b>${km(h.nice.dist)}</b> most direct nice route · ${pctStr(offroadShare(h.nice.mix))} off-road${mixBar(h.nice.mix)}</button>
+      ${h.options.map((o, i) => `<button class="loop ${i === h.sel ? 'on' : ''}" data-opt="${i}"><b>${km(o.dist)}</b> via the ${o.heading} · ${pctStr(offroadShare(o.mix))} off-road · ${niceScore(o.mix)}/100${mixBar(o.mix)}</button>`).join('')}
+      </div>` : h.target ? '<p class="hint">No good longer routes found; try a different distance.</p>' : ''}
+    ${h.sel >= 0 ? '<p><button class="secondary" id="edit-plan">Fine-tune in the planner</button></p>' : ''}
+    <h4>What the route is on</h4>${mixSection(r)}${gpxButton(r, `Run home${h.name ? ` to ${h.name}` : ''}`)}`;
+  reportBody.querySelectorAll('[data-opt]').forEach(b => b.addEventListener('click', () => { home.sel = Number(b.dataset.opt); renderHome(); }));
+  $('find-longer').addEventListener('click', findLonger);
+  $('edit-plan')?.addEventListener('click', () => {
+    const o = home.options[home.sel];
+    waypoints = [...o.points, { lat: home.to.lat, lon: home.to.lon }];
+    loops = []; loopIdx = -1;
+    $('return').checked = false;
+    document.querySelector('input[name=mode][value=plan]').checked = true;
+    syncMode();
+  });
+}
+
+async function findLonger() {
+  const h = home;
+  const target = Math.min(42, Math.max(2, Number($('home-km').value) || 10)) * 1000;
+  h.target = target / 1000;
+  const D = L.latLng(startPt.lat, startPt.lon).distanceTo([h.to.lat, h.to.lon]);
+  if (target <= h.nice.dist * 1.05) { h.options = []; h.sel = -1; renderHome(); return; }
+  const mid = { lat: (startPt.lat + h.to.lat) / 2, lon: (startPt.lon + h.to.lon) / 2 };
+  // A detour via one point; start with the ellipse that would give the target length at a typical 1.25 detour factor.
+  const r0 = Math.max(400, Math.sqrt(Math.max(0, (target / 2.5) ** 2 - (D / 2) ** 2)));
+  $('find-longer').disabled = true;
+  h.options = await optimise({
+    target, r0, end: h.to,
+    gen: (bearing, r) => [offset(mid, bearing, r)],
+    label: 'Finding nice routes home',
+  });
+  h.sel = h.options.length ? 0 : -1;
+  if (home === h) renderHome();
 }
 
 // ---------------------------------------------------------------------------
-// Run planner: waypoints and loop suggestions
+// Route optimiser: loops from the start, or longer routes to a finish point
 // ---------------------------------------------------------------------------
 let waypoints = []; // [{lat, lon}]
 let loops = [], loopIdx = -1;
@@ -786,29 +913,78 @@ function drawWaypoints() {
   });
 }
 
-function planRoute(points, closeLoop, penalise = true) {
+// Route from the start through `points`. end: 'start' (loop), a snapped point, or null (finish at the last point).
+function planRoute(points, end) {
   const w = weightFn('run');
-  const stops = [startPt, ...points, ...(closeLoop ? [startPt] : [])];
-  const snaps = stops.map((p, i) => (i === 0 || (closeLoop && i === stops.length - 1)
-    ? tree('foot', 'run')?.from : snap(p.lat, p.lon, 'plan', 600)));
-  if (snaps.some(s => !s)) return null;
-  const penalty = penalise ? new Uint8Array(E) : null;
+  const first = tree('foot', 'run')?.from;
+  if (!first) return null;
+  const snaps = [first, ...points.map(p => snap(p.lat, p.lon, 'plan', 600))];
+  if (end === 'start') snaps.push(first);
+  else if (end) snaps.push(end);
+  if (snaps.some(x => !x) || snaps.length < 2) return null;
+  const penalty = new Uint8Array(E);
   const parts = [];
   for (let i = 0; i < snaps.length - 1; i++) {
     const to = snaps[i + 1];
     const t = i === 0 ? tree('foot', 'run') : search(snaps[i], 'foot', w, { targets: [eU[to.e], eV[to.e]], penalty });
     const r = routeTo(t, to);
     if (!r) return null;
-    if (penalty) for (const e of r.used) penalty[e] = Math.min(3, penalty[e] + 1);
+    for (const e of r.used) penalty[e] = Math.min(3, penalty[e] + 1);
     parts.push(r);
   }
   const route = joinRoutes(parts);
-  // Distance run twice (out-and-back sections), for scoring loops.
+  // Distance run twice (out-and-back sections), for scoring.
   const count = new Map();
   for (const r of parts) for (const e of new Set(r.used)) count.set(e, (count.get(e) || 0) + 1);
-  route.repeat = [...count].reduce((s, [e, n]) => s + (n > 1 ? eLen[e] * (n - 1) : 0), 0);
-  route.snaps = snaps;
+  route.repeat = [...count].reduce((acc, [e, n]) => acc + (n > 1 ? eLen[e] * (n - 1) : 0), 0);
   return route;
+}
+
+const HEADINGS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const offset = (p, bearingDeg, m) => {
+  const b = (bearingDeg * Math.PI) / 180;
+  return { lat: p.lat + (m * Math.cos(b)) / KY, lon: p.lon + (m * Math.sin(b)) / KX };
+};
+
+// Try 12 directions; in each, resize the shape until the route is near the target length.
+// Score on the user's preferences, penalising doubling back and missing the target, and keep the best distinct few.
+async function optimise({ target, r0, end, gen, label }) {
+  const w = weightFn('run');
+  const extra = e => 150 * (w(e) - 1); // pull waypoints onto nicer paths
+  const found = [];
+  for (let k = 0; k < 12; k++) {
+    setStatus(`${label}… ${Math.round((k / 12) * 100)}%`);
+    await tick();
+    const bearing = k * 30;
+    let r = r0, best = null;
+    for (let iter = 0; iter < 4; iter++) {
+      const pts = gen(bearing, r).map(p => snap(p.lat, p.lon, 'plan', Math.max(300, r / 3), extra));
+      if (pts.some(x => !x)) break;
+      const points = pts.map(x => ({ lat: x.lat, lon: x.lon }));
+      const route = planRoute(points, end);
+      if (!route) break;
+      if (!best || Math.abs(route.dist - target) < Math.abs(best.dist - target)) best = Object.assign(route, { points });
+      if (Math.abs(route.dist - target) / target < 0.06) break;
+      r *= Math.max(0.4, Math.min(2.5, target / route.dist));
+    }
+    if (!best || Math.abs(best.dist - target) / target > 0.2) continue;
+    best.heading = HEADINGS[Math.round(bearing / 45) % 8];
+    best.score = best.cost / best.dist + (1.5 * best.repeat) / best.dist + Math.abs(best.dist - target) / target;
+    found.push(best);
+  }
+  setStatus('');
+  document.querySelectorAll('#find-loops, #find-longer').forEach(b => { b.disabled = false; });
+  found.sort((a, b) => a.score - b.score);
+  const keyOf = r => new Set(r.coords.filter((_, i) => i % 5 === 0).map(([la, lo]) => `${Math.round(la * 500)},${Math.round(lo * 300)}`));
+  const out = [];
+  for (const r of found) {
+    const cells = keyOf(r);
+    if (out.some(l => [...cells].filter(c => l.cells.has(c)).length / cells.size > 0.6)) continue;
+    r.cells = cells;
+    out.push(r);
+    if (out.length === 4) break;
+  }
+  return out;
 }
 
 function renderPlan(route, title) {
@@ -817,13 +993,11 @@ function renderPlan(route, title) {
     return;
   }
   drawRoute(route.coords, '#111');
-  const avg = route.cost / route.dist;
-  const nice = Math.max(0, Math.min(100, Math.round(100 * (1 - (avg - 1) / 2.5))));
   reportBody.innerHTML = `<h3>${esc(title)}</h3>
-    <div class="big">${km(route.dist)} <small>· ${fmtMin(timeFor(route.dist, 'run'))} at ${$('pace2').value}/km</small></div>
-    <p class="hint">Niceness score <b>${nice}/100</b> on your preferences${route.repeat > 200 ? ` · ${km(route.repeat)} run twice` : ''}.</p>
+    <div class="big">${km(route.dist)} <small>· ${fmtMin(timeFor(route.dist, 'run'))} at ${esc($('pace').value)}/km</small></div>
+    <p class="hint"><b>${pctStr(offroadShare(route.mix))} off-road</b> · niceness ${niceScore(route.mix)}/100 on your preferences${route.repeat > 200 ? ` · ${km(route.repeat)} run twice` : ''}.</p>
     ${loops.length ? `<h4>Suggested loops</h4><div class="loops">${loops.map((l, i) => `<button class="loop ${i === loopIdx ? 'on' : ''}" data-loop="${i}">
-      <b>${km(l.dist)}</b> heading ${l.heading} · score ${l.nice}/100${mixBar(l.mix)}</button>`).join('')}</div>
+      <b>${km(l.dist)}</b> heading ${l.heading} · ${pctStr(offroadShare(l.mix))} off-road · ${niceScore(l.mix)}/100${mixBar(l.mix)}</button>`).join('')}</div>
       <p class="hint">Drag the numbered points to reshape the selected loop.</p>` : ''}
     <h4>What the route is on</h4>${mixSection(route)}${gpxButton(route, title)}`;
   reportBody.querySelectorAll('[data-loop]').forEach(b => b.addEventListener('click', () => selectLoop(Number(b.dataset.loop))));
@@ -832,64 +1006,21 @@ function renderPlan(route, title) {
 function replan() {
   routeLayer.clearLayers();
   if (mode() !== 'plan' || !net) return;
-  if (!waypoints.length) {
-    report.hidden = true;
-    return;
-  }
+  if (!waypoints.length) { report.hidden = true; return; }
   report.hidden = false;
-  const route = planRoute(waypoints, $('return').checked);
-  const title = loopIdx >= 0 ? `Loop ${loopIdx + 1}` : $('return').checked ? 'Your loop' : 'Your route';
-  renderPlan(route, title);
+  const close = $('return').checked;
+  const route = planRoute(waypoints, close ? 'start' : null);
+  renderPlan(route, loopIdx >= 0 ? `Loop ${loopIdx + 1}` : close ? 'Your loop' : 'Your route');
 }
-
-const HEADINGS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-const offset = (p, bearingDeg, m) => {
-  const b = (bearingDeg * Math.PI) / 180;
-  return { lat: p.lat + (m * Math.cos(b)) / KY, lon: p.lon + (m * Math.sin(b)) / KX };
-};
 
 async function findLoops() {
   const target = Math.min(42, Math.max(2, Number($('loop-km').value) || 10)) * 1000;
-  const btn = $('find-loops');
-  btn.disabled = true;
-  const w = weightFn('run');
-  const extra = e => 150 * (w(e) - 1);
-  const found = [];
-  for (let k = 0; k < 12; k++) {
-    setStatus(`Trying loops… ${Math.round((k / 12) * 100)}%`);
-    await tick();
-    const bearing = k * 30;
-    let r = target / 3.9, best = null;
-    for (let iter = 0; iter < 3; iter++) {
-      const p1 = offset(startPt, bearing - 30, r), p2 = offset(startPt, bearing + 30, r);
-      const s1 = snap(p1.lat, p1.lon, 'plan', Math.max(300, r / 3), extra), s2 = snap(p2.lat, p2.lon, 'plan', Math.max(300, r / 3), extra);
-      if (!s1 || !s2) break;
-      const route = planRoute([{ lat: s1.lat, lon: s1.lon }, { lat: s2.lat, lon: s2.lon }], true);
-      if (!route) break;
-      if (!best || Math.abs(route.dist - target) < Math.abs(best.dist - target))
-        best = Object.assign(route, { points: [{ lat: s1.lat, lon: s1.lon }, { lat: s2.lat, lon: s2.lon }] });
-      if (Math.abs(route.dist - target) / target < 0.06) break;
-      r *= target / route.dist;
-    }
-    if (!best || Math.abs(best.dist - target) / target > 0.2) continue;
-    best.heading = HEADINGS[Math.round(bearing / 45) % 8];
-    best.score = best.cost / best.dist + (1.5 * best.repeat) / best.dist + Math.abs(best.dist - target) / target;
-    best.nice = Math.max(0, Math.min(100, Math.round(100 * (1 - (best.cost / best.dist - 1) / 2.5))));
-    found.push(best);
-  }
-  setStatus('');
-  btn.disabled = false;
-  // Keep the best few that are genuinely different routes.
-  found.sort((a, b) => a.score - b.score);
-  const keyOf = r => new Set(r.coords.filter((_, i) => i % 5 === 0).map(([la, lo]) => `${Math.round(la * 500)},${Math.round(lo * 300)}`));
-  loops = [];
-  for (const r of found) {
-    const cells = keyOf(r);
-    if (loops.some(l => [...cells].filter(c => l.cells.has(c)).length / cells.size > 0.6)) continue;
-    r.cells = cells;
-    loops.push(r);
-    if (loops.length === 4) break;
-  }
+  $('find-loops').disabled = true;
+  loops = await optimise({
+    target, r0: target / 3.9, end: 'start',
+    gen: (bearing, r) => [offset(startPt, bearing - 30, r), offset(startPt, bearing + 30, r)],
+    label: 'Trying loops',
+  });
   if (!loops.length) {
     report.hidden = false;
     reportBody.innerHTML = '<h3>No loops found</h3><p class="hint">Try a different distance, or move the start onto the path network.</p>';
@@ -912,8 +1043,9 @@ $('undo').addEventListener('click', () => { waypoints.pop(); loopIdx = -1; drawW
 $('clear').addEventListener('click', () => { waypoints = []; loops = []; loopIdx = -1; drawWaypoints(); replan(); });
 $('return').addEventListener('change', replan);
 $('dark').addEventListener('change', prefsChanged);
-$('pace2').addEventListener('change', replan);
-$('pace').addEventListener('change', () => { renderLegend(); if (lastClick) showDistance(lastClick); });
+$('pace').addEventListener('change', () => { renderLegend(); if (mode() === 'plan') replan(); else if (lastClick) showDistance(lastClick); });
+$('detour').addEventListener('change', prefsChanged);
+document.querySelectorAll('input[name=colour]').forEach(el => el.addEventListener('change', () => { renderLegend(); netLayer.redraw(); }));
 $('speed').addEventListener('change', () => { renderLegend(); if (lastClick) showDistance(lastClick); });
 $('highlight').addEventListener('change', () => netLayer.redraw());
 document.querySelectorAll('input[name=via]').forEach(el => el.addEventListener('change', () => { netLayer.redraw(); if (lastClick) showDistance(lastClick); }));

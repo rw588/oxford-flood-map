@@ -30,20 +30,22 @@ A second tab, [`neighbourhood.html`](neighbourhood.html) ([live](https://rw588.g
 
 ### Run & ride page
 
-A third tab, [`routes.html`](routes.html) ([live](https://rw588.github.io/oxford-flood-map/routes.html)), measures distances along real paths from Oxford Ionics (Unit 6A, Oxford Technology Park, Kidlington). You can drag the start marker to measure from anywhere else.
+A third tab, [`routes.html`](routes.html) ([live](https://rw588.github.io/oxford-flood-map/routes.html)), is for choosing where to live if you want a nice run home from work at Oxford Ionics (Unit 6A, Oxford Technology Park, Kidlington). You can drag the start marker to use a different workplace.
 
-- **Running distance.** Every path and street is coloured by how far it is on foot from the start. You can measure by the shortest route or by the nicest one, and choose to show only off-road paths.
-- **Cycling distance.** The same map on the cycling network. Cycling is only counted where it's allowed, one-way streets are respected, and dual carriageways are left out. You can choose a quieter route that favours cycle paths, and choose to show only cycle paths and lanes.
-- **Run planner.** Rate each kind of surface from *Love* to *Avoid*:
+- **Run home.** Every street is coloured by the length of the *nice* run home from work, not the shortest route. The nice route follows the surfaces you prefer:
   - towpaths and riverside paths
   - parks, meadows and fields
-  - other trails
+  - trails
   - paved paths
   - quiet streets
   - minor roads
   - main roads, and the pavements beside them
 
-  The planner then suggests loops of the distance you ask for, or routes through waypoints you click. It also shows what surfaces each route is on, and exports it as GPX.
+  You can also colour streets by how much of that run is off-road, or by how much longer it is than the direct way. Choose how far out of your way you'll go for a nicer run, then click any street to see the run home next to the direct route. **Longer run home** finds nice routes of a distance you choose, such as 12 km home via Port Meadow.
+- **Cycle home.** The same map for cycling. You can take the quieter or the shortest route, and cycling is only counted where it's allowed.
+- **Plan a run.** Suggests loops from work of the distance you ask for, or routes through waypoints you click, finishing at work or at your last point.
+
+Every route shows its surface breakdown and exports as GPX.
 
 Routing runs in the browser on a graph built from OpenStreetMap by [`fetch_routes_data.py`](fetch_routes_data.py).
 
