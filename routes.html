@@ -87,6 +87,8 @@
   .loop.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .loop .mix-bar { height: 7px; margin: 4px 0 0; }
 
+  .prow-key { display: inline-block; width: 26px; height: 4px; vertical-align: middle; background: repeating-linear-gradient(90deg, #d6006f 0 3px, transparent 3px 6px); }
+  .prow-key.ride { margin-left: 8px; background: repeating-linear-gradient(90deg, #d6006f 0 9px, transparent 9px 13px); }
   .wp-marker { width: 22px; height: 22px; border-radius: 50%; background: #111; color: #fff; font: 600 12px/22px system-ui, sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); box-sizing: border-box; }
   .start-marker { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 11px/26px system-ui, sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); box-sizing: border-box; }
 
@@ -173,6 +175,13 @@
       </div>
     </section>
 
+    <h2>Map</h2>
+    <label><input type="checkbox" id="prow" checked> Show public rights of way, as on OS maps:</label>
+    <div class="hint" style="padding-left:22px">
+      <span class="prow-key"></span> footpath
+      <span class="prow-key ride"></span> bridleway / byway
+    </div>
+
     <h2>Start</h2>
     <div class="row">
       <span class="hint" id="start-label"></span>
@@ -187,6 +196,8 @@
     <h2>Data sources</h2>
     <ul class="sources">
       <li>Paths, roads, rivers and green spaces: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL)</li>
+      <li>Public rights of way: <a href="https://publicrightsofway.oxfordshire.gov.uk/" target="_blank" rel="noopener">Oxfordshire County Council</a>
+        (OGL v3, via <a href="https://www.rowmaps.com/datasets/ON/" target="_blank" rel="noopener">rowmaps</a>), used to mark rights of way and add ones missing from OpenStreetMap</li>
       <li>Unit 6A location: <a href="https://find-and-update.company-information.service.gov.uk/company/11795789" target="_blank" rel="noopener">Companies House</a> registered address, placed on the building mapped as unit 6a–6b on Technology Drive</li>
     </ul>
     <p class="note" id="data-note">
@@ -229,7 +240,7 @@ const CATS = [
 ];
 const PREF_LABELS = ['Love', 'Like', 'OK', 'Dislike', 'Avoid'];
 const PREF_MULT = [1, 1.3, 1.8, 3, 8];
-const FOOT = 1, BIKE_FWD = 2, BIKE_BACK = 4, CYCLE = 8, LIT = 16, UNPAVED = 32;
+const FOOT = 1, BIKE_FWD = 2, BIKE_BACK = 4, CYCLE = 8, LIT = 16, UNPAVED = 32, PROW = 64, PROW_RIDE = 128;
 
 const PREFS_KEY = 'run-prefs-v1';
 let prefs = CATS.map(c => c.pref);
@@ -478,13 +489,15 @@ function routeTo(tree, to) {
   if (!best) return null;
   const { from, prev } = tree;
   const mix = new Float64Array(CATS.length), byName = new Map(), used = [];
+  let prowM = 0;
   const add = (e, m) => {
     mix[eCat[e]] += m;
+    if (eFlags[e] & PROW) prowM += m;
     if (eName[e] >= 0) byName.set(eName[e], (byName.get(eName[e]) || 0) + m);
   };
   if (best.node === -1) {
     add(to.e, best.dist);
-    return { coords: partial(to.e, from.along, to.along), dist: best.dist, cost: best.cost, mix, byName, used: [to.e] };
+    return { coords: partial(to.e, from.along, to.along), dist: best.dist, cost: best.cost, mix, byName, used: [to.e], prowM };
   }
   // Walk back up the tree to the node the route leaves the start edge from.
   const chain = [];
@@ -512,19 +525,19 @@ function routeTo(tree, to) {
   const end = best.node === eU[to.e] ? 0 : eLen[to.e];
   coords = coords.concat(partial(to.e, end, to.along).slice(1));
   add(to.e, Math.abs(to.along - end)); used.push(to.e);
-  return { coords, dist: best.dist, cost: best.cost, mix, byName, used };
+  return { coords, dist: best.dist, cost: best.cost, mix, byName, used, prowM };
 }
 
 function joinRoutes(parts) {
   const mix = new Float64Array(CATS.length), byName = new Map();
-  let coords = [], dist = 0, cost = 0;
+  let coords = [], dist = 0, cost = 0, prowM = 0;
   for (const r of parts) {
     coords = coords.length ? coords.concat(r.coords.slice(1)) : r.coords.slice();
-    dist += r.dist; cost += r.cost;
+    dist += r.dist; cost += r.cost; prowM += r.prowM;
     r.mix.forEach((m, i) => { mix[i] += m; });
     for (const [k, m] of r.byName) byName.set(k, (byName.get(k) || 0) + m);
   }
-  return { coords, dist, cost, mix, byName };
+  return { coords, dist, cost, mix, byName, prowM };
 }
 
 // ---------------------------------------------------------------------------
@@ -571,6 +584,8 @@ const BIKE_BANDS = [2, 4, 6, 8, 10, 13, 16, 20, 25];
 const BAND_COLORS = ['#fde725', '#b5de2b', '#6ece58', '#35b779', '#1f9e89', '#26828e', '#31688e', '#3e4989', '#482878', '#440154'];
 const bandOf = (kmv, bands) => { let i = 0; while (i < bands.length && kmv >= bands[i]) i++; return i; };
 
+const PROW_COLOR = '#d6006f'; // the magenta-red of rights of way on OS Landranger maps
+
 const NetLayer = L.GridLayer.extend({
   createTile(coords) {
     const tile = document.createElement('canvas');
@@ -597,6 +612,8 @@ function drawTile(ctx, coords, size, ratio) {
   const only = m === 'bike' && $('highlight').checked;
   const scheme = m === 'run' ? COLOUR_SCHEMES[colourBy()] : null;
   const groups = new Map(); // style -> edges, so each colour is one path
+  const showProw = $('prow').checked && z >= 12;
+  const prowFoot = [], prowRide = [];
 
   for (let i = Math.floor(se.lat / GRID); i <= Math.floor(nw.lat / GRID); i++)
     for (let j = Math.floor(nw.lng / GRID); j <= Math.floor(se.lng / GRID); j++)
@@ -621,13 +638,17 @@ function drawTile(ctx, coords, size, ratio) {
             style = v == null ? '#9e9e9e|0.45|0.6' : `${scheme.colors[bandOf(v, scheme.bins)]}|0.95|1`;
           } else style = `${BAND_COLORS[bandOf((dist + eLen[e] / 2) / 1000, bands)]}|0.95|1`;
         }
+        // Roads thinner than paths, so footpaths and bridleways stand out (except on the cycling map).
+        if (m !== 'bike' && eCat[e] >= 4 && !(eFlags[e] & PROW)) {
+          const [c, a, w] = style.split('|');
+          style = `${c}|${a}|${(Number(w) * 0.5).toFixed(2)}`;
+        }
         if (!groups.has(style)) groups.set(style, []);
         groups.get(style).push(e);
+        if (showProw && eFlags[e] & PROW) (eFlags[e] & PROW_RIDE ? prowRide : prowFoot).push(e);
       }
 
-  for (const [style, list] of groups) {
-    const [color, alpha, wmul] = style.split('|');
-    ctx.strokeStyle = color; ctx.globalAlpha = Number(alpha); ctx.lineWidth = width * Number(wmul);
+  const trace = list => {
     ctx.beginPath();
     for (const e of list) {
       for (let i = vOff[e]; i < vOff[e + 1]; i++) {
@@ -636,6 +657,22 @@ function drawTile(ctx, coords, size, ratio) {
       }
     }
     ctx.stroke();
+  };
+  // Public rights of way: an OS-map style dashed edging under the coloured line
+  // (short green dashes for footpaths, longer brown dashes for bridleways and byways).
+  if (showProw) {
+    const lw = width + (z >= 15 ? 4 : 3), f = z >= 15 ? 1.5 : 1;
+    ctx.globalAlpha = 0.95; ctx.lineCap = 'butt';
+    for (const [list, dash] of [[prowFoot, [3, 3]], [prowRide, [9, 4]]]) {
+      ctx.strokeStyle = PROW_COLOR; ctx.lineWidth = lw; ctx.setLineDash(dash.map(x => x * f));
+      trace(list);
+    }
+    ctx.setLineDash([]); ctx.lineCap = 'round';
+  }
+  for (const [style, list] of groups) {
+    const [color, alpha, wmul] = style.split('|');
+    ctx.strokeStyle = color; ctx.globalAlpha = Number(alpha); ctx.lineWidth = width * Number(wmul);
+    trace(list);
   }
 }
 
@@ -757,7 +794,8 @@ function mixSection(r) {
     .map(([c, m]) => `<li><span class="sw" style="background:${c.color}"></span>${c.label}<span class="d">${km(m)}</span><span class="d">${Math.round((m / total) * 100)}%</span></li>`).join('');
   const named = [...r.byName].filter(x => x[1] > 300).sort((a, b) => b[1] - a[1]).slice(0, 6)
     .map(([k, m]) => `${esc(names[k])} (${km(m)})`).join(', ');
-  return `${mixBar(r.mix)}<ul class="mix-list">${rows}</ul>${named ? `<p class="hint">Along: ${named}.</p>` : ''}`;
+  const prow = r.prowM > 50 ? `<p class="hint">On public footpaths and bridleways: <b>${km(r.prowM)}</b> (${Math.round((r.prowM / total) * 100)}%).</p>` : '';
+  return `${mixBar(r.mix)}<ul class="mix-list">${rows}</ul>${prow}${named ? `<p class="hint">Along: ${named}.</p>` : ''}`;
 }
 
 function gpx(coords, name) {
@@ -1048,6 +1086,7 @@ $('detour').addEventListener('change', prefsChanged);
 document.querySelectorAll('input[name=colour]').forEach(el => el.addEventListener('change', () => { renderLegend(); netLayer.redraw(); }));
 $('speed').addEventListener('change', () => { renderLegend(); if (lastClick) showDistance(lastClick); });
 $('highlight').addEventListener('change', () => netLayer.redraw());
+$('prow').addEventListener('change', () => netLayer.redraw());
 document.querySelectorAll('input[name=via]').forEach(el => el.addEventListener('change', () => { netLayer.redraw(); if (lastClick) showDistance(lastClick); }));
 document.querySelectorAll('input[name=mode]').forEach(el => el.addEventListener('change', () => { lastClick = null; syncMode(); }));
 

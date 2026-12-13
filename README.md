@@ -47,6 +47,11 @@ A third tab, [`routes.html`](routes.html) ([live](https://rw588.github.io/oxford
 
 Every route shows its surface breakdown and exports as GPX.
 
+The network includes every footpath, bridleway, track and cycleway in OpenStreetMap. It also includes Oxfordshire County Council's official public rights of way, which are what OS maps show:
+- Council rights of way that OpenStreetMap is missing (about 47 km around Oxford) are added to the network.
+- Rights of way that cross private land are kept.
+- Rights of way are drawn with OS-style dashes, and each route reports how much of it is on them.
+
 Routing runs in the browser on a graph built from OpenStreetMap by [`fetch_routes_data.py`](fetch_routes_data.py).
 
 The flood risk figures are from an indicative national model, not an assessment of individual properties. For an official check, use GOV.UK's [Check your long term flood risk](https://check-long-term-flood-risk.service.gov.uk/) service, and see [live flood warnings](https://check-for-flooding.service.gov.uk/).
@@ -65,6 +70,7 @@ The flood risk figures are from an indicative national model, not an assessment 
 | Street-level crime (in `data/`) | [data.police.uk](https://data.police.uk/) | OGL v3.0 |
 | Shops and markets (in `data/`) | [OpenStreetMap](https://www.openstreetmap.org/copyright) via the Overpass API | ODbL |
 | Path, cycle and road network; rivers; parks and fields (in `data/network.json`) | [OpenStreetMap](https://www.openstreetmap.org/copyright) via the Overpass API | ODbL |
+| Public rights of way (footpaths, bridleways, byways; merged into `data/network.json`) | [Oxfordshire County Council](https://publicrightsofway.oxfordshire.gov.uk/), via [rowmaps](https://www.rowmaps.com/datasets/ON/) | OGL v3.0 |
 | Search | [postcodes.io](https://postcodes.io/) for postcodes, [Photon](https://photon.komoot.io/) for addresses | |
 
 The method behind the risk bands is described in the [National assessment of flood and coastal erosion risk in England 2024](https://www.gov.uk/government/publications/national-assessment-of-flood-and-coastal-erosion-risk-in-england-2024).
